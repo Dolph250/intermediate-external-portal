@@ -13,7 +13,7 @@ import SignInPage from './pages/SignInPage'
 import SignUpPage from './pages/SignUpPage'
 import ProfilePage from './pages/ProfilePage'
 import NotFoundPage from './pages/NotFoundPage'
-
+import NotebookPage from './pages/NotebookPage'
 export default function App() {
   const { themeCounts } = useCatalogue()
   const { pathname } = useLocation()
@@ -33,6 +33,7 @@ export default function App() {
           <Route path="/signup" element={<SignUpPage />} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="*" element={<NotFoundPage />} />
+          <Route path="/datasets/:fqn/notebook" element={<NotebookPage />} />
         </Routes>
       </main>
       {!bare && <Footer />}

@@ -168,6 +168,17 @@ function Access({ d }) {
     return (
       <>
         <p className="alert success">Your access is approved. Your token is valid until {mine.expires ? new Date(mine.expires * 1000).toLocaleDateString() : 'further notice'}.</p>
+
+        <div className="notebook-cta">
+          <div>
+            <h3>Analyse this dataset in Jupyter</h3>
+            <p className="muted small">Write and run Python here, with tables, charts and maps. Nothing to install.</p>
+          </div>
+          <Link className="btn btn-primary" to={`/datasets/${encodeURIComponent(d.fqn)}/notebook`}>
+            <Icon name="columns" size={17} /> Open in Jupyter
+          </Link>
+        </div>
+
         <CodeSnippets fqn={d.fqn} token={mine.token} />
         <p className="muted small">All your tokens are in <Link to="/profile?tab=access">My data access</Link>.</p>
       </>

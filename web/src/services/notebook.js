@@ -1,0 +1,96 @@
+// GeoHub → JupyterLite starter notebook
+// Every Python cell lives INSIDE a JavaScript template string (backticks).
+
+const DATA_API = 'https://parking.wheelsgaming.com/geohub/access/data'
+
+const code = (source, geohub) => ({
+  cell_type: 'code',
+  execution_count: null,
+  outputs: [],
+  source,
+  metadata: geohub ? { geohub } : {},
+})
+
+const md = (source) => ({ cell_type: 'markdown', metadata: {}, source })
+
+export function connectionCell(fqn, token) {
+  return code(
+`# GeoHub connection: this cell is refreshed automatically with your current token
+import pandas as pd
+from pyodide.http import pyfetch
+
+TOKEN = ${JSON.stringify(token)}
+DATASET_URL = ${JSON.stringify(`${DATA_API}/${fqn}`)}
+
+async def load_data(limit=1000):
+    async def get(page):
+        r = await pyfetch(f"{DATASET_URL}?token={TOKEN}&page={page}&limit={limit}")
+        if not r.ok:
+            raise RuntimeError(f"HTTP {r.status}: {await r.string()}")
+        return await r.json()
+    first = await get(1)
+    rows = list(first["data"])
+    for p in range(2, first["pagination"]["pages"] + 1):
+        rows += (await get(p))["data"]
+    print(f"Loaded {len(rows)} of {first['pagination']['total']} rows")
+    return pd.DataFrame(rows)`,
+    'connection',
+  )
+}
+
+export function buildNotebook(fqn, token, title) {
+  return {
+    nbformat: 4,
+    nbformat_minor: 4,
+    metadata: {
+      kernelspec: { name: 'python', display_name: 'Python (Pyodide)', language: 'python' },
+    },
+    cells: [
+      md(
+`# ${title}
+Source: Rwanda Space Agency GeoHub, \`${fqn}\`.
+
+Run the cells with **Shift + Enter** (or Run → Run All Cells). Edit anything; your notebook is saved in this browser.`),
+
+      connectionCell(fqn, token),
+
+      code(
+`df = await load_data()
+df.head()`),
+
+      code(`df.describe(include="all").T`),
+
+      code(
+`import matplotlib.pyplot as plt
+cols = {c.lower(): c for c in df.columns}
+lat = next((cols[k] for k in ("lat", "latitude", "y") if k in cols), None)
+lon = next((cols[k] for k in ("lon", "lng", "long", "longitude", "x") if k in cols), None)
+if lat and lon:
+    df.plot.scatter(x=lon, y=lat, s=8, figsize=(7, 7), title="Locations")
+else:
+    df.select_dtypes("number").hist(figsize=(10, 6))
+plt.tight_layout()
+plt.show()`),
+
+      code(
+`# Interactive map (works when the dataset has latitude/longitude)
+%pip install folium
+import folium
+if lat and lon:
+    pts = df.dropna(subset=[lat, lon])
+    m = folium.Map(location=[pts[lat].mean(), pts[lon].mean()], zoom_start=9)
+    for _, r in pts.iterrows():
+        folium.CircleMarker([r[lat], r[lon]], radius=4,
+                            popup=str(r.iloc[0])).add_to(m)
+    display(m)
+else:
+    print("No latitude/longitude columns in this dataset.")`),
+
+      md(
+`## Your analysis
+Add cells below. Install extra libraries with \`%pip install plotly seaborn\`.`),
+
+      code(''),
+    ],
+  }
+}
