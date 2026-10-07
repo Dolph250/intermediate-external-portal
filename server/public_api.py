@@ -306,34 +306,78 @@ def _plain(text):
     return re.sub(r"\s+", " ", s).strip()
 
 
-def _blocks(text):
-    """A catalogue description (HTML from Collate's editor) as plain-text blocks, so the portal
-    can show its structure without rendering stored HTML:
-        [{"type": "p", "lines": [{"label": "Units", "text": "..."}, ...]},
-         {"type": "list", "items": [{"label": "Frequency", "text": "..."}, ...]}]"""
-    src = html.unescape(text or "")
-    out = []
+_DESC_BLOCK = re.compile(r"<(p|div|ul|ol|h[1-6]|blockquote)\b[^>]*>(.*?)</\1\s*>", re.S | re.I)
 
-    def line(fragment):
-        fragment = fragment.strip()
-        m = re.match(r"^<(strong|b)>(.*?):?\s*</\1>:?\s*(.*)$", fragment, flags=re.S | re.I)
-        label, rest = (m.group(2).strip().rstrip(":"), m.group(3)) if m else (None, fragment)
-        txt = _plain(rest)
-        return {"label": label, "text": txt} if (txt or label) else None
 
-    for kind, body in re.findall(r"<(p|ul|ol|h[1-6])[^>]*>(.*?)</\1>", src, flags=re.S | re.I):
-        if kind.lower() in ("ul", "ol"):
-            items = [x for x in (line(li) for li in re.findall(r"<li[^>]*>(.*?)</li>", body, flags=re.S | re.I)) if x]
+def _desc_line(fragment):
+    """One line -> {label, text}. Understands <strong>Label:</strong> text and **Label:** text."""
+    fragment = html.unescape(fragment.strip())
+    m = (re.match(r"^<(strong|b)>(.*?)</\1>\s*(.*)$", fragment, flags=re.S | re.I)
+         or re.match(r"^\*\*()(.+?)\*\*\s*(.*)$", fragment, flags=re.S))
+    if m:
+        label = re.sub(r"<[^>]+>", "", m.group(2)).strip()
+        rest = m.group(3)
+    else:
+        label, rest = None, fragment
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", rest)).strip()
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    if label is not None:
+        text = text.lstrip(":").strip()
+        label = label.rstrip(":").strip()
+    return {"label": label or None, "text": text} if (label or text) else None
+
+
+def _desc_loose(text, out):
+    """Text outside HTML blocks (or a plain/Markdown description): paragraphs, lines, '- ' lists."""
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    # a bold label in the middle of running text starts a new paragraph ("...Rwanda.<strong>Units:</strong> m")
+    text = re.sub(r"(?<=[^\s\-*\u2022])[ \t]*(<(strong|b)>[^<]{1,80}:\s*</\2>|\*\*[^*\n]{1,80}:\*\*)",
+                  r"\n\n\1", text)
+    # a bold heading straight before a list ("<strong>Metadata summary</strong><ul>") is its own paragraph
+    text = re.sub(r"(?<=\S)[ \t]*(<(strong|b)>[^<:]{1,80}</\2>)(?=\s*(?:<ul|<ol|\n|$))", r"\n\n\1\n\n", text)
+    for para in re.split(r"\n\s*\n", text):
+        lines = [l.strip() for l in para.split("\n") if re.sub(r"<[^>]+>", "", l).strip()]
+        if not lines:
+            continue
+        if all(re.match(r"^[-*•]\s+", l) for l in lines):
+            items = [x for x in (_desc_line(re.sub(r"^[-*•]\s+", "", l)) for l in lines) if x]
             if items:
                 out.append({"type": "list", "items": items})
         else:
-            lines = [x for x in (line(part) for part in re.split(r"<br\s*/?>", body, flags=re.I)) if x]
-            if lines:
-                out.append({"type": "p", "lines": lines})
-    if not out and _plain(src):                       # plain text or markdown descriptions
-        out = [{"type": "p", "lines": [{"label": None, "text": para}]}
-               for para in (_plain(x) for x in re.split(r"\n\s*\n", src)) if para]
+            got = [x for x in (_desc_line(l) for l in lines) if x]
+            if got:
+                out.append({"type": "p", "lines": got})
+
+
+def _desc_blocks(value):
+    """A description (HTML, plain text, Markdown or any mix) as plain-text blocks:
+       [{type: 'p', lines: [{label, text}]}, {type: 'list', items: [{label, text}]}]"""
+    src = value or ""
+    if "&lt;" in src and "<" not in src:          # stored escaped
+        src = html.unescape(src)
+    out, pos = [], 0
+    for m in _DESC_BLOCK.finditer(src):
+        _desc_loose(src[pos:m.start()], out)
+        kind, body = m.group(1).lower(), m.group(2)
+        if kind in ("ul", "ol"):
+            items = [x for x in (_desc_line(li) for li in re.findall(r"<li[^>]*>(.*?)</li\s*>", body, flags=re.S | re.I)) if x]
+            if items:
+                out.append({"type": "list", "items": items})
+        elif kind.startswith("h"):
+            t = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", body))).strip()
+            if t:
+                out.append({"type": "p", "lines": [{"label": t, "text": ""}]})
+        else:
+            parts = re.split(r"(?i)<br\s*/?>|\n", body)
+            got = [x for x in (_desc_line(p) for p in parts) if x]
+            if got:
+                out.append({"type": "p", "lines": got})
+        pos = m.end()
+    _desc_loose(src[pos:], out)
     return out
+
+
+_blocks = _desc_blocks          # name used elsewhere in this file
 
 
 def _summary(text):
