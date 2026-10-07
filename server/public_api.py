@@ -20,6 +20,10 @@ data steward approves the request in the internal GeoHub portal.
     POST /auth/change-password           {currentPassword,newPassword}
     POST /access/request                 {fqn,usageType,purposes,note}   (signed in)
     GET  /me/access                      my requests and tokens         (signed in)
+    POST /data-requests                  {firstName,lastName,email,phone,institution,institutionEmail,
+                                          dataRequested,reason,portalUrl,datasets?}  (signed in)
+                                          -> one entry in the Data access queue (kind "package"); the admin
+                                             picks the dataset(s) when approving; the requester gets a 30-day link
 
 Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_DB_URL         postgresql DSN, e.g. "dbname=rsa_public_portal user=postgres password=... host=localhost"
@@ -45,7 +49,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import requests
 from fastapi import Body, FastAPI, Header, HTTPException
@@ -226,7 +230,10 @@ def _shape(t):
         "title": t.get("displayName") or t["name"],
         "description": _plain(t.get("description")),
         "theme": _theme(tags),
-        "tags": [x for x in tags if not x.startswith(("Tier.", "Theme."))],
+        # Whole-dataset data type from the "DataType" classification in Collate,
+        # e.g. DataType.Point / Line / Polygon / Raster / Table. None if not tagged.
+        "dataType": next((x.split(".", 1)[1] for x in tags if x.startswith("DataType.")), None),
+        "tags": [x for x in tags if not x.startswith(("Tier.", "Theme.", "DataType."))],
         "tier": next((x.split(".", 1)[1] for x in tags if x.startswith("Tier.")), None),
         "owners": [o.get("displayName") or o.get("name") for o in t.get("owners") or []],
         "source": service.get("displayName") or service.get("name"),
@@ -485,6 +492,59 @@ def request_access(payload: dict = Body(...), authorization: str = Header(defaul
     return {"id": entry["id"], "status": "pending", "restricted": entry["restricted"], "emailed": emailed}
 
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_DATASETS_PER_REQUEST = 10
+
+
+@app.post("/data-requests")
+def data_request(payload: dict = Body(...), authorization: str = Header(default="")):
+    """One request = one entry in the Data access queue. The visitor describes the data in
+    words; the admin chooses which catalogued dataset(s) to send when approving."""
+    u = current_user(authorization)
+    f = {k: (payload.get(k) or "").strip() for k in
+         ("firstName", "lastName", "email", "phone", "institution", "institutionEmail", "dataRequested", "reason")}
+    for k, label in (("firstName", "First name"), ("lastName", "Last name"), ("email", "Email"),
+                     ("phone", "Phone"), ("institution", "Institution name"),
+                     ("institutionEmail", "Institution email"), ("dataRequested", "What data you are asking for"),
+                     ("reason", "Description")):
+        if not f[k]:
+            raise HTTPException(400, f"{label} is required.")
+    if not EMAIL_RE.match(f["email"]) or not EMAIL_RE.match(f["institutionEmail"]):
+        raise HTTPException(400, "Enter valid email addresses.")
+    if not re.fullmatch(r"\+?\d{9,15}", re.sub(r"[\s-]", "", f["phone"])):
+        raise HTTPException(400, "Enter a valid phone number, e.g. +250 788 123 456.")
+    if len(f["reason"]) < 20:
+        raise HTTPException(400, "Describe in a few sentences why you need the data (at least 20 characters).")
+    # Optional: the dataset page the visitor came from (the admin can change it when approving).
+    fqns = [find(x)["fqn"] for x in (payload.get("datasets") or [])[:MAX_DATASETS_PER_REQUEST]]
+    rows = [find(x) for x in fqns]
+    portal = (os.environ.get("PUBLIC_PORTAL_URL") or payload.get("portalUrl") or "").rstrip("/")
+
+    ref = secrets.token_hex(4).upper()
+    entry = {
+        "id": secrets.token_hex(6), "group": ref, "kind": "package", "source": "public",
+        "dataRequested": f["dataRequested"][:1000],
+        "datasets": fqns, "dataset": fqns[0] if fqns else "",
+        "datasetTitle": ", ".join(r["title"] for r in rows) or f["dataRequested"][:120],
+        "portalUrl": portal,
+        "name": f'{f["firstName"]} {f["lastName"]}', "firstName": f["firstName"], "lastName": f["lastName"],
+        "email": u["email"],                        # the signed-in account; the link goes only there
+        "contactEmail": f["email"], "phone": f["phone"],
+        "organisation": f["institution"][:200], "institutionEmail": f["institutionEmail"],
+        "usageType": "DATA_REQUEST", "purposes": [],
+        "note": f"What data: {f['dataRequested'][:1000]}\n\nReason: {f['reason'][:2000]}",
+        "reason": f["reason"][:2000],
+        "restricted": any(r["restricted"] for r in rows), "owners": sorted({o for r in rows for o in r["owners"]}),
+        "status": "pending", "requested": time.strftime("%Y-%m-%d %H:%M"), "token": None, "expires": None,
+        "publicUserId": u["id"],
+    }
+    db_ = access.load()
+    db_["requests"].insert(0, entry)
+    access.save(db_)
+    emailed = mailer.package_requested([entry]) if mailer else None
+    return {"reference": ref, "status": "pending", "dataRequested": entry["dataRequested"], "emailed": emailed}
+
+
 @app.get("/me/access")
 def my_access(authorization: str = Header(default="")):
     u = current_user(authorization)
@@ -494,10 +554,16 @@ def my_access(authorization: str = Header(default="")):
         if (r.get("email") or "").lower() != u["email"].lower():
             continue
         expired = r.get("status") == "approved" and r.get("expires") and r["expires"] < now
+        live = r.get("status") == "approved" and not expired and r.get("token")
+        package = r.get("kind") == "package"
         rows.append({"id": r["id"], "dataset": r["dataset"], "datasetTitle": r.get("datasetTitle"),
+                     "dataRequested": r.get("dataRequested"),
+                     "kind": "package" if package else "api", "reference": r.get("group"),
                      "status": "expired" if expired else r["status"], "requested": r.get("requested"),
                      "approved": r.get("approved"), "expires": r.get("expires"),
-                     "token": r.get("token") if r.get("status") == "approved" and not expired else None})
+                     "token": r.get("token") if live and not package else None,
+                     "downloadUrl": (f'{os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}/package/{r["token"]}'
+                                     if live and package else None)})
     return {"requests": rows, "publicUrl": os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}
 
 

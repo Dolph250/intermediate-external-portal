@@ -20,6 +20,16 @@ Endpoints
     GET  /data/{fqn}?token=&page=&limit=       rows as JSON
     GET  /data/{fqn}/download.csv?token=       the whole table as CSV
     GET  /data/{fqn}/preview?token=            first 10 rows
+    GET  /package/{token}/{n}                  dataset n of an approved data request: Excel (tables)
+                                               or zip with GeoJSON + Shapefile + metadata.json
+    GET  /package/{token}                      all datasets of the request in one download
+    POST /access/requests/{id}/decline         {reason}  refuse a pending request (emails the requester)
+
+Data requests from the public portal (kind "package") describe the data in words
+("dataRequested"); the approver picks the dataset(s): approve {"datasets": [fqn, ...]}.
+They are always approved for
+PACKAGE_DAYS (default 30) days; the requester gets a private download link by email,
+and revoking the request kills the link and sends a second email.
 
 Run (Windows cmd, from D:\\dbinfra\\geohub-portal):
     set OM_TOKEN=<OpenMetadata token>        to read the catalogue
@@ -42,13 +52,14 @@ import requests
 import mailer
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
 OM = os.environ.get("OM_URL", "http://localhost:8585/api/v1")
 OM_TOKEN = os.environ.get("OM_TOKEN", "")
 PORT = int(os.environ.get("ACCESS_PORT", "8030"))
 STORE = Path(os.environ.get("ACCESS_STORE", "access_requests.json"))
 MAX_ROWS = int(os.environ.get("ACCESS_MAX_ROWS", "5000"))
+PACKAGE_DAYS = int(os.environ.get("PACKAGE_DAYS", "30"))
 
 PG = {
     "host": os.environ.get("PG_HOST", "127.0.0.1"),
@@ -107,7 +118,7 @@ def bump_stats(fqn, path, rows):
     s = stats.setdefault(fqn, {"calls": 0, "csv": 0, "rows": 0})
     s["calls"] += 1
     s["rows"] += int(rows or 0)
-    if path.endswith("download.csv"):
+    if path.endswith("download.csv") or path.startswith("/package"):
         s["csv"] += 1
     s["lastAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
     STATS.write_text(json.dumps(stats, indent=1), encoding="utf-8")
@@ -199,14 +210,30 @@ def approve(rid: str, body: dict = Body(default={})):
         if r["id"] == rid:
             if r["status"] == "approved":
                 return {"token": r["token"], "already": True}
+            if r.get("kind") == "package":
+                # The visitor described the data in words; the approver says which dataset(s) to send:
+                #   POST /access/requests/<id>/approve  {"datasets": ["rsa_gisdb.gisdb.public.power_mv_rw", ...]}
+                chosen = body.get("datasets") or r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])
+                if isinstance(chosen, str):
+                    chosen = [x.strip() for x in chosen.split(",") if x.strip()]
+                if not chosen:
+                    raise HTTPException(400, "Choose which catalogued dataset(s) to send for this request "
+                                             f"(they asked for: {r.get('dataRequested') or '-'}).")
+                tables = [om_table(x) for x in dict.fromkeys(chosen)]
+                r["datasets"] = [x["fullyQualifiedName"] for x in tables]
+                r["dataset"] = r["datasets"][0]
+                r["datasetTitles"] = [x.get("displayName") or x["name"] for x in tables]
+                r["datasetTitle"] = ", ".join(r["datasetTitles"])
             r["token"] = secrets.token_urlsafe(24)
             r["status"] = "approved"
             r["approvedBy"] = body.get("approvedBy", "GeoHub")
             r["approved"] = time.strftime("%Y-%m-%d %H:%M")
             days = int(body.get("days", 90))
+            if r.get("kind") == "package":
+                days = PACKAGE_DAYS                      # data requests always last 30 days
             r["expires"] = time.time() + days * 86400 if days else None
             save(db)
-            mailed = mailer.approved(r, days)
+            mailed = mailer.package_approved(r, days) if r.get("kind") == "package" else mailer.approved(r, days)
             return {"token": r["token"], "emailed": mailed, "expires_in_days": days, "email": r["email"],
                     "message": "Send this token to the requester. It is shown once here, "
                                "but stays in access_requests.json."}
@@ -220,8 +247,9 @@ def revoke(rid: str):
         if r["id"] == rid:
             r["status"] = "revoked"
             r["token"] = None
+            r["revoked"] = time.strftime("%Y-%m-%d %H:%M")
             save(db)
-            mailer.revoked(r)
+            mailer.package_revoked(r) if r.get("kind") == "package" else mailer.revoked(r)
             return {"revoked": rid}
     raise HTTPException(404, "No such request.")
 
@@ -372,6 +400,101 @@ def download(fqn: str, token: str = Query(...)):
         headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
 
 
+def _page(title, text, status):
+    return HTMLResponse(status_code=status, content=(
+        '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:60px auto;color:#1D2A35">'
+        f'<div style="border-top:4px solid #009DD7;padding-top:16px"><h2>{title}</h2><p>{text}</p>'
+        '<p style="color:#8A949E;font-size:13px">Rwanda Space Agency - Geospatial Data Portal</p></div></div>'))
+
+
+def _package_request(token):
+    """The approved data request behind a download link, or an HTML page explaining why not."""
+    db = load()
+    r = next((x for x in db["requests"] if x.get("token") and secrets.compare_digest(x["token"], token)), None)
+    if not r or r.get("kind") != "package":
+        return db, None, _page("Link not valid", "This download link is not valid or has been revoked. "
+                               "If you think this is a mistake, reply to the approval email.", 403)
+    if r["status"] != "approved":
+        return db, None, _page("Access revoked", "Access to this data has been revoked.", 403)
+    if r.get("expires") and r["expires"] < time.time():
+        return db, None, _page("Link expired", "This download link has expired (access lasts 30 days). "
+                               "You can request the data again on the Geospatial Data Portal.", 410)
+    return db, r, None
+
+
+def _build_one(r, fqn):
+    import data_package
+    table = om_table(fqn)
+    portal = (r.get("portalUrl") or "").rstrip("/")
+    url = f"{portal}/datasets/{requests.utils.quote(fqn, safe='')}" if portal else (r.get("datasetUrl") or fqn)
+    return data_package.build(table, title=table.get("displayName") or table["name"], url=url, request=r)
+
+
+@app.get("/package/{token}/{n}")
+def package_one(token: str, n: int):
+    """One dataset of an approved data request (the approval email has one link per dataset):
+    an Excel file (Data + Metadata sheets) for tables, or a zip with GeoJSON + Shapefile +
+    metadata.json for map layers."""
+    import data_package
+    db, r, refused = _package_request(token)
+    if refused:
+        return refused
+    fqns = r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])
+    if not 1 <= n <= len(fqns):
+        return _page("Not found", "This request has no such dataset.", 404)
+    try:
+        name, media, blob = _build_one(r, fqns[n - 1])
+    except data_package.PackageError as e:
+        return _page("Not available yet", f"{e} The RSA team has been told; please try again later.", 503)
+    log_use(db, dict(r, dataset=fqns[n - 1]), "/package", 0)
+    return Response(blob, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/package/{token}")
+def package(token: str):
+    """Everything in an approved data request: the single file, or one zip holding each dataset's file."""
+    import data_package
+    import zipfile
+    db, r, refused = _package_request(token)
+    if refused:
+        return refused
+    fqns = r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])
+    if not fqns:
+        return _page("Nothing to download", "No dataset is attached to this request yet.", 404)
+    try:
+        files = [_build_one(r, fqn) for fqn in fqns]
+    except data_package.PackageError as e:
+        return _page("Not available yet", f"{e} The RSA team has been told; please try again later.", 503)
+    for fqn in fqns:
+        log_use(db, dict(r, dataset=fqn), "/package", 0)
+    if len(files) == 1:
+        name, media, blob = files[0]
+    else:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+            for fname, _, data in files:
+                zf.writestr(fname, data)
+        name, media, blob = f"RSA_data_{r.get('group') or r['id']}.zip", "application/zip", buf.getvalue()
+    return Response(blob, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/access/requests/{rid}/decline")
+def decline(rid: str, body: dict = Body(default={})):
+    """Refuse a pending request; the requester gets an email with the reason, if one is given."""
+    db = load()
+    for r in db["requests"]:
+        if r["id"] == rid:
+            if r["status"] != "pending":
+                raise HTTPException(409, f"This request is {r['status']}; only pending requests can be declined.")
+            r["status"] = "declined"
+            r["declined"] = time.strftime("%Y-%m-%d %H:%M")
+            r["declinedBy"] = body.get("declinedBy", "GeoHub")
+            r["declineReason"] = (body.get("reason") or "").strip()[:1000]
+            save(db)
+            return {"declined": rid, "emailed": mailer.declined(r)}
+    raise HTTPException(404, "No such request.")
+
+
 @app.get("/access/mine")
 def my_access(request: Request):
     """The signed-in person's own requests, with their token once approved.
@@ -436,6 +559,8 @@ def resend(rid: str):
     for r in load()["requests"]:
         if r["id"] == rid:
             if r["status"] == "approved" and r.get("token"):
+                if r.get("kind") == "package":
+                    return {"emailed": mailer.package_approved(r, None)}
                 return {"emailed": mailer.approved(r, None)}
             if r["status"] == "pending":
                 return {"emailed": mailer.request_received(r)}

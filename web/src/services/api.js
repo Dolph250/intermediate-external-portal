@@ -47,6 +47,7 @@ export const changePassword = (currentPassword, newPassword) =>
 // ---- data access
 export const requestAccess = (form) => request('/access/request', { method: 'POST', body: form, auth: true })
 export const getMyAccess = () => request('/me/access', { auth: true })
+export const submitDataRequest = (form) => request('/data-requests', { method: 'POST', body: form, auth: true })
 
 // ---- "Ask the data" (local assistant while it has no server)
 export const CHAT_ENABLED = import.meta.env.VITE_ENABLE_CHAT === 'true'

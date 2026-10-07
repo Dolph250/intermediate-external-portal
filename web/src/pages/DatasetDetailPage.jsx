@@ -4,11 +4,12 @@ import Icon from '../components/Icon'
 import Loader from '../components/Loader'
 import ShareButtons from '../components/ShareButtons'
 import CodeSnippets from '../components/CodeSnippets'
+import RequestDataButton from '../components/RequestData'
 import { useAuth } from '../context/AuthContext'
 import { useCatalogue } from '../context/CatalogueContext'
 import { themeOf } from '../data/themes'
 import { countView, getDataset, getMyAccess, getSample, requestAccess } from '../services/api'
-import { fmtDateTime, fmtNumber, visitorId } from '../services/format'
+import { datasetPath, fmtDateTime, fmtNumber, visitorId } from '../services/format'
 
 const PURPOSES = [
   ['ACADEMIA', 'Academic research or teaching'], ['GOVERNMENT_USE', 'Government planning'],
@@ -43,7 +44,8 @@ export default function DatasetDetailPage() {
 
       <article className="detail-card">
         <div className="detail-head">
-          <span className="detail-icon" style={{ background: `${th.color}22`, color: th.color }}>{th.icon}</span>
+          <span className="detail-thumb" role="img" aria-label={`${th.label} theme`}
+            style={{ backgroundImage: `url("${th.image}"), linear-gradient(135deg, ${th.color}, #0B3C5D)`, borderColor: th.color }} />
           <div>
             <h1>{d.title}</h1>
             <div className="badges">
@@ -91,7 +93,7 @@ function Overview({ d }) {
       <h3><Icon name="check" size={20} /> Usage guidelines</h3>
       <p className="muted">Please follow these guidelines when accessing and using this dataset:</p>
       <ul>
-        <li>Cite the source: “Rwanda Space Agency, {d.title}, {new Date().getFullYear()}”.</li>
+        <li>Cite the source; ready-made citations are at the bottom of this tab.</li>
         <li>Do not redistribute the data without permission.</li>
         <li>Respect the stated purpose of your access request.</li>
         <li>Report errors or gaps to <a href="mailto:info@space.gov.rw">info@space.gov.rw</a>.</li>
@@ -104,7 +106,82 @@ function Overview({ d }) {
         <div><dt>Access</dt><dd>{d.restricted ? 'Named approval required' : 'Free, after a short request'}</dd></div>
         <div><dt>Identifier</dt><dd><code>{d.fqn}</code></dd></div>
       </dl>
+      <Citation d={d} />
     </div>
+  )
+}
+
+// ---- Citation -------------------------------------------------------------
+// Institution, year, dataset title, portal name, date accessed (today) and the
+// dataset link, in four common styles. Parts marked `i` are shown in italics.
+const CITE_INSTITUTION = 'Rwanda Space Agency'
+const CITE_PORTAL = 'Geospatial Data Portal'
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const IEEE_MONTHS = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'Jun.', 'Jul.', 'Aug.', 'Sep.', 'Oct.', 'Nov.', 'Dec.']
+const MLA_MONTHS = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.']
+
+const CITE_STYLES = {
+  APA: ({ title, year, url, now, type }) => [
+    `${CITE_INSTITUTION}. (${year}). `, { i: title }, ` [${type.apa}]. ${CITE_PORTAL}. `,
+    `Retrieved ${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}, from ${url}`,
+  ],
+  IEEE: ({ title, year, url, now }) => [
+    `${CITE_INSTITUTION}, “${title},” `, { i: CITE_PORTAL }, `, ${year}. [Online]. Available: ${url}. `,
+    `[Accessed: ${IEEE_MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}].`,
+  ],
+  MLA: ({ title, year, url, now }) => [
+    `${CITE_INSTITUTION}. `, { i: title }, `. ${CITE_PORTAL}, ${year}, ${url}. `,
+    `Accessed ${now.getDate()} ${MLA_MONTHS[now.getMonth()]} ${now.getFullYear()}.`,
+  ],
+  CHICAGO: ({ title, year, url, now, type }) => [
+    `${CITE_INSTITUTION}. ${year}. `, { i: title }, `. ${CITE_PORTAL}. ${type.text}. `,
+    `Accessed ${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}. ${url}.`,
+  ],
+}
+
+// Citation label for each value of the DataType tag. Untagged datasets get the plain label.
+const CITE_TYPES = {
+  Point:   { apa: 'Geospatial data set; point features',   text: 'Point vector data' },
+  Line:    { apa: 'Geospatial data set; line features',    text: 'Line vector data' },
+  Polygon: { apa: 'Geospatial data set; polygon features', text: 'Polygon vector data' },
+  Raster:  { apa: 'Raster data set',                       text: 'Raster data' },
+  Table:   { apa: 'Data set',                              text: 'Dataset' },
+}
+const citeType = (dataType) => CITE_TYPES[dataType] || CITE_TYPES.Table
+
+function Citation({ d }) {
+  const [style, setStyle] = useState('APA')
+  const [copied, setCopied] = useState(false)
+  const base = import.meta.env.BASE_URL.replace(/\/$/, '')
+  const info = {
+    title: d.title,
+    year: (d.updatedAt ? new Date(d.updatedAt) : new Date()).getFullYear(),
+    url: `${window.location.origin}${base}${datasetPath(d.fqn)}`,
+    now: new Date(),
+    type: citeType(d.dataType),
+  }
+  const parts = CITE_STYLES[style](info)
+  const plain = parts.map((p) => (typeof p === 'string' ? p : p.i)).join('')
+  const copy = () => { navigator.clipboard?.writeText(plain); setCopied(true); setTimeout(() => setCopied(false), 1800) }
+
+  return (
+    <section className="cite">
+      <div className="cite-head">
+        <span className="cite-icon">“”</span>
+        <div><h3>Citation</h3><p className="muted">This dataset can be reused and cited in research publications.</p></div>
+      </div>
+      <div className="cite-box">
+        <div className="cite-bar">
+          <div className="cite-tabs" role="tablist">
+            {Object.keys(CITE_STYLES).map((k) => (
+              <button key={k} type="button" role="tab" aria-selected={style === k} className={style === k ? 'active' : ''} onClick={() => setStyle(k)}>{k}</button>
+            ))}
+          </div>
+          <button type="button" className="cite-copy" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={15} /> {copied ? 'Copied' : 'Copy'}</button>
+        </div>
+        <p className="cite-text">{parts.map((p, i) => (typeof p === 'string' ? p : <em key={i}>{p.i}</em>))}</p>
+      </div>
+    </section>
   )
 }
 
@@ -187,6 +264,12 @@ function Access({ d }) {
   }
 
   return (
+    <>
+    <div className="rq-cta">
+      <div><b>Need the files?</b><p className="muted small">Request this dataset as Excel or GeoJSON + Shapefile, with its metadata. Download link valid 30 days.</p></div>
+      <RequestDataButton className="btn btn-primary" preselect={d.fqn}>Request data files <Icon name="download" size={16} /></RequestDataButton>
+    </div>
+    <p className="muted small" style={{ margin: '18px 0 6px' }}>Or ask for an API token to read it from code:</p>
     <form className="form request-form" onSubmit={submit}>
       {mine && mine.status && <p className="alert">Your previous request is {mine.status}. You can ask again below.</p>}
       <p className="muted">Requesting as <b>{user.name}</b> ({user.email} · {user.phone}).</p>
@@ -209,5 +292,6 @@ function Access({ d }) {
       {msg && <p className="alert success">{msg}</p>}
       <button className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Request access'}</button>
     </form>
+    </>
   )
 }
