@@ -11,7 +11,8 @@ data steward approves the request in the internal GeoHub portal.
     GET  /themes
     GET  /datasets                       public datasets (search/sort happen in the browser)
     GET  /datasets/{fqn}                 one dataset: columns, tags, stats
-    GET  /datasets/{fqn}/sample          up to 10 sample rows (not for restricted datasets)
+    GET  /datasets/{fqn}/sample          first rows: 10 if >30 rows, else 5 (not for restricted)
+    GET  /datasets/{fqn}/map?limit=      features with geometry for the "Visualize" map (not for restricted)
     POST /datasets/{fqn}/view            {visitor}   counts one view per visitor per day
     POST /datasets/{fqn}/share           {platform}  counts a share
     POST /auth/signup                    {firstName,lastName,email,phone,organisation,password}
@@ -28,6 +29,8 @@ Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_EXCLUDE_TAGS   datasets with any of these tags are hidden (default: PII.Sensitive)
     PUBLIC_AUTH_SECRET    signing key for sign-in tokens (generated and saved if missing)
     PUBLIC_PORTAL_ORIGINS allowed browser origins (default *)
+    PUBLIC_MAP_LIMIT      most features drawn on the "Visualize" map (default 5000)
+    PUBLIC_MAP_FIELDS     attribute columns shown in map pop-ups (default 6); the full table needs a download
     ACCESS_STORE, ACCESS_PUBLIC_URL  shared with access_api.py (same request queue)
 
 Run locally:   python public_api.py init-db      (once)
@@ -346,17 +349,98 @@ def dataset(fqn: str):
     detail["descriptionHtml"] = t.get("description") or ""
     detail["provider"] = (t.get("extension") or {}).get("provider")
     detail["arcgis"] = bool((t.get("extension") or {}).get("agolItemId"))
+    detail["format"] = access.builtin_format(t)     # file type inside the download ZIP
     return detail
 
 
 @app.get("/datasets/{fqn}/sample")
 def sample(fqn: str):
+    """Rows for the Preview tab, read from the dataset itself, with every attribute column.
+
+    A big dataset (more than 30 rows) shows its first 10 rows; a smaller one its first 5
+    (or all of them when it has fewer). The rows and the row count come from the data
+    (PostGIS, exported layer or ArcGIS, through access_api as the downloads do). If the data
+    cannot be read, the catalogue's stored sample (OpenMetadata sampleData) is used instead,
+    with the profiler's row count when there is one. Geometry columns are left out of the
+    table (they are on the Visualize tab)."""
     row = find(fqn)
     if row["restricted"]:
         raise HTTPException(403, "Sample rows are not shown for restricted datasets.")
-    t = _om(f"tables/name/{requests.utils.quote(row['fqn'], safe='')}", {"fields": "sampleData"})
+    path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
+    try:
+        t = _om(path, {"fields": "columns,sampleData,profile"})
+    except Exception:                                     # noqa: BLE001 - older servers: no profile field
+        t = _om(path, {"fields": "columns,sampleData"})
+    attrs = [c["name"] for c in t.get("columns") or []
+             if (c.get("dataType") or "").upper() not in PREVIEW_GEOM_TYPES and c["name"].lower() not in PREVIEW_GEOM_NAMES]
+
+    def rows_for(total):
+        return PREVIEW_ROWS_BIG if (total or 0) > PREVIEW_BIG_ROWS else PREVIEW_ROWS_SMALL
+
+    def pack(cols, rows, source, total):
+        want = rows_for(total)
+        keep = [i for i, c in enumerate(cols) if str(c).lower() not in PREVIEW_GEOM_NAMES]
+        names = [cols[i] for i in keep]
+        order = ([c for c in attrs if c in names] + [c for c in names if c not in attrs]) if attrs else names
+        idx = [keep[names.index(c)] for c in order]
+        out = [[_cell(r[i]) if i < len(r) else None for i in idx] for r in rows[:want]]
+        return {"columns": order or attrs, "rows": out, "rowsShown": len(out), "rowsWanted": want,
+                "totalRows": total, "big": (total or 0) > PREVIEW_BIG_ROWS,
+                "totalColumns": max(len(attrs), len(order)),
+                "hiddenColumns": [c for c in attrs if c not in order] if order else [], "source": source}
+
+    try:                                                  # the data itself, with its row count
+        cols, rows, total = access.fetch(row["fqn"], PREVIEW_ROWS_BIG, 0)
+        if rows or total == 0:
+            return pack(cols, rows, "dataset", total)
+    except Exception:                                     # noqa: BLE001 - preview must not break the page
+        pass
     sd = t.get("sampleData") or {}
-    return {"columns": sd.get("columns") or [], "rows": (sd.get("rows") or [])[:10]}
+    stored_rows = sd.get("rows") or []
+    count = (t.get("profile") or {}).get("rowCount")
+    total = int(count) if count is not None else (len(stored_rows) or None)
+    if stored_rows:
+        return pack(sd.get("columns") or [], stored_rows, "catalogue sample", total)
+    return {"columns": attrs, "rows": [], "rowsShown": 0, "rowsWanted": rows_for(total), "totalRows": total,
+            "big": False, "totalColumns": len(attrs), "hiddenColumns": [], "source": None}
+
+
+PREVIEW_BIG_ROWS = int(os.environ.get("PUBLIC_PREVIEW_BIG_ROWS", "30"))     # more rows than this = big
+PREVIEW_ROWS_BIG = int(os.environ.get("PUBLIC_PREVIEW_ROWS_BIG", "10"))
+PREVIEW_ROWS_SMALL = int(os.environ.get("PUBLIC_PREVIEW_ROWS_SMALL", "5"))
+PREVIEW_GEOM_TYPES = {"GEOMETRY", "GEOGRAPHY", "POINT", "MULTIPOINT", "LINESTRING", "MULTILINESTRING",
+                      "POLYGON", "MULTIPOLYGON"}
+PREVIEW_GEOM_NAMES = {"geom", "geometry", "the_geom", "shape", "wkb_geometry", "geog"}
+
+
+def _cell(v):
+    """JSON-safe preview value: numbers, text and booleans as they are, the rest as text."""
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return f"<{len(bytes(v))} bytes>"
+    return str(v)
+
+
+MAP_LIMIT = int(os.environ.get("PUBLIC_MAP_LIMIT", "5000"))
+MAP_FIELDS = int(os.environ.get("PUBLIC_MAP_FIELDS", "6"))
+NON_ATTRIBUTE_TYPES = {"GEOMETRY", "GEOGRAPHY", "POINT", "POLYGON", "LINESTRING", "MULTIPOLYGON"}
+
+
+@app.get("/datasets/{fqn}/map")
+def map_layer(fqn: str, limit: int = MAP_LIMIT):
+    """Features for the "Visualize" sub-tab: geometry in EPSG:4326 (rounded to ~1 m) plus a few
+    columns for pop-ups. Enough to see the data; the complete table is the signed-in download."""
+    row = find(fqn)
+    if row["restricted"]:
+        raise HTTPException(403, "The map is not shown for restricted datasets.")
+    table = access.om_table(row["fqn"])
+    fields = [c["name"] for c in table.get("columns") or []
+              if (c.get("dataType") or "").upper() not in NON_ATTRIBUTE_TYPES
+              and c["name"].lower() not in access.GEOM_NAMES][:MAP_FIELDS]
+    feats, total = access.read_geojson(table, max(1, min(limit, MAP_LIMIT)), round_to=5, fields=fields)
+    return {"type": "FeatureCollection", "features": feats, "fields": fields,
+            "total": total, "truncated": total > len(feats)}
 
 
 @app.post("/datasets/{fqn}/view")
