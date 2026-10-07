@@ -90,6 +90,15 @@ function SignedInDownload({ d, user }) {
           </span>
         </button>
         {zipErr && <p className="alert error">{zipErr}</p>}
+        <div className="notebook-cta">
+          <div>
+            <h3>Analyse this dataset in Jupyter</h3>
+            <p className="muted small">Write and run Python here, with tables, charts and maps. Nothing to install.</p>
+          </div>
+          <Link className="btn btn-primary" to={`/datasets/${encodeURIComponent(d.fqn)}/notebook`}>
+            <Icon name="columns" size={17} /> Open in Jupyter
+          </Link>
+        </div>
         <h3 className="snippets-title">Or load it in code</h3>
         <CodeSnippets fqn={d.fqn} token={mine.token} />
         <p className="muted small">All your tokens are in <Link to="/profile?tab=access">My data access</Link>.</p>

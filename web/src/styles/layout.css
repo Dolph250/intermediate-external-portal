@@ -132,3 +132,23 @@ html[data-theme="dark"] .brand b { color: var(--rsa-light); }
   .header-nav { gap: 10px; }
   .nav-pill { padding: 9px 13px; }
 }
+/* ---------- Jupyter notebook page ---------- */
+.notebook-page {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--header-h, 72px));
+}
+.notebook-bar {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 8px 16px;
+  border-bottom: 1px solid #dbe3ea;
+}
+.notebook-bar .back { margin: 0; }
+.notebook-frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}

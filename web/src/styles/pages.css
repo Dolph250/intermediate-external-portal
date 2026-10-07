@@ -235,3 +235,9 @@
 .cite-copy:hover { border-color: var(--rsa-blue); color: var(--rsa-blue); }
 .cite-text { margin: 0; padding: 16px 20px; border-left: 4px solid var(--rsa-blue); line-height: 1.7; color: var(--ink); word-break: break-word; }
 @media (max-width: 640px) { .cite { padding: 16px; } .cite-text { padding: 14px; } }
+
+/* ===== Get the data > Download: "Analyse this dataset in Jupyter" ===== */
+.notebook-cta { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+  margin: 18px 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.notebook-cta h3 { margin: 0 0 2px; font-size: 1.02rem; }
+.notebook-cta p { margin: 0; }
