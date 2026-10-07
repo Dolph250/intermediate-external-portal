@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom'
 import Icon from '../Icon'
 import Loader from '../Loader'
 import CodeSnippets from '../CodeSnippets'
-import RequestDataButton from '../RequestData'
 import { useAuth } from '../../context/AuthContext'
 import { getMyAccess, requestAccess } from '../../services/api'
 import { downloadDatasetZip } from './zipDownload'
@@ -126,11 +125,6 @@ function SignedInDownload({ d, user }) {
 
   return (
     <>
-    <div className="rq-cta">
-      <div><b>Need the files?</b><p className="muted small">Request this dataset as Excel or GeoJSON + Shapefile, with its metadata. Download link valid 30 days.</p></div>
-      <RequestDataButton className="btn btn-primary" preselect={d.fqn}>Request data files <Icon name="download" size={16} /></RequestDataButton>
-    </div>
-    <p className="muted small" style={{ margin: '18px 0 6px' }}>Or get access now and download it here or read it from code:</p>
     <form className="form request-form" onSubmit={submit}>
       {mine && mine.status && <p className="alert">Your previous request is {mine.status}. You can ask again below.</p>}
       <p className="muted">Requesting as <b>{user.name}</b> ({user.email} · {user.phone}). Once approved, you can download the dataset here.</p>
