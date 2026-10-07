@@ -306,6 +306,43 @@ def _plain(text):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _blocks(text):
+    """A catalogue description (HTML from Collate's editor) as plain-text blocks, so the portal
+    can show its structure without rendering stored HTML:
+        [{"type": "p", "lines": [{"label": "Units", "text": "..."}, ...]},
+         {"type": "list", "items": [{"label": "Frequency", "text": "..."}, ...]}]"""
+    src = html.unescape(text or "")
+    out = []
+
+    def line(fragment):
+        fragment = fragment.strip()
+        m = re.match(r"^<(strong|b)>(.*?):?\s*</\1>:?\s*(.*)$", fragment, flags=re.S | re.I)
+        label, rest = (m.group(2).strip().rstrip(":"), m.group(3)) if m else (None, fragment)
+        txt = _plain(rest)
+        return {"label": label, "text": txt} if (txt or label) else None
+
+    for kind, body in re.findall(r"<(p|ul|ol|h[1-6])[^>]*>(.*?)</\1>", src, flags=re.S | re.I):
+        if kind.lower() in ("ul", "ol"):
+            items = [x for x in (line(li) for li in re.findall(r"<li[^>]*>(.*?)</li>", body, flags=re.S | re.I)) if x]
+            if items:
+                out.append({"type": "list", "items": items})
+        else:
+            lines = [x for x in (line(part) for part in re.split(r"<br\s*/?>", body, flags=re.I)) if x]
+            if lines:
+                out.append({"type": "p", "lines": lines})
+    if not out and _plain(src):                       # plain text or markdown descriptions
+        out = [{"type": "p", "lines": [{"label": None, "text": para}]}
+               for para in (_plain(x) for x in re.split(r"\n\s*\n", src)) if para]
+    return out
+
+
+def _summary(text):
+    """First paragraph only - for cards and slides."""
+    b = _blocks(text)
+    first = next((x for x in b if x["type"] == "p"), None)
+    return " ".join(l["text"] for l in first["lines"]) if first else _plain(text)
+
+
 def _om(path, params=None):
     try:
         r = requests.get(f"{OM}/{path.lstrip('/')}", params=params, timeout=40,
@@ -334,6 +371,7 @@ def _shape(t):
         "fqn": t["fullyQualifiedName"], "name": t["name"],
         "title": t.get("displayName") or t["name"],
         "description": _plain(t.get("description")),
+        "summary": _summary(t.get("description")),
         "theme": _theme(tags),
         # Whole-dataset data type from the "DataType" classification in Collate,
         # e.g. DataType.Point / Line / Polygon / Raster / Table. None if not tagged.
@@ -491,6 +529,7 @@ def dataset(fqn: str):
     detail["columnList"] = [{"name": c["name"], "type": c.get("dataTypeDisplay") or c.get("dataType"),
                              "description": _plain(c.get("description"))} for c in t.get("columns") or []]
     detail["descriptionHtml"] = t.get("description") or ""
+    detail["descriptionBlocks"] = _blocks(t.get("description"))
     detail["provider"] = (t.get("extension") or {}).get("provider")
     detail["arcgis"] = bool((t.get("extension") or {}).get("agolItemId"))
     detail["format"] = access.builtin_format(t)     # file type inside the download ZIP

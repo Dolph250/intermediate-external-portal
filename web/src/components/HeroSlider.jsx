@@ -52,7 +52,7 @@ export default function HeroSlider({ datasets = [], stats }) {
                     <span className="hero-badge" style={{ borderColor: th.color }}>
                       <Icon name={th.icon} size={16} /> {th.label}</span>
                     <h1>{s.title}</h1>
-                    <p className="hero-desc">{s.description?.slice(0, 180)}{s.description?.length > 180 ? '…' : ''}</p>
+                    <p className="hero-desc">{(s.summary || s.description)?.slice(0, 180)}{(s.summary || s.description)?.length > 180 ? '…' : ''}</p>
                     <p className="hero-meta"><Icon name="eye" size={15} /> {fmtNumber(s.views)} views
                       <span className="dot">·</span><Icon name="download" size={15} /> {fmtNumber(s.downloads)} downloads</p>
                     <Link to={datasetPath(s.fqn)} className="btn btn-light">View dataset <Icon name="arrow" size={16} /></Link>

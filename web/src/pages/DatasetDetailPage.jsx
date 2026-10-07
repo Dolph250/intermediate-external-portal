@@ -5,6 +5,7 @@ import Loader from '../components/Loader'
 import ShareButtons from '../components/ShareButtons'
 import GetTheData from '../components/getdata/GetTheData'
 import MapModal from '../components/MapModal'
+import DescriptionBlocks from '../components/DescriptionBlocks'
 import { useCatalogue } from '../context/CatalogueContext'
 import { themeOf } from '../data/themes'
 import { countView, getDataset } from '../services/api'
@@ -70,7 +71,7 @@ export default function DatasetDetailPage() {
           </div>
         </div>
 
-        <p className="detail-desc">{d.description || 'No description yet.'}</p>
+        <DescriptionBlocks blocks={d.descriptionBlocks} fallback={d.description} />
         {d.tags.length > 0 && <div className="tag-row">{d.tags.map((t) => <span key={t} className="tag">{t.split('.').pop()}</span>)}</div>}
 
         <div className="detail-stats">
