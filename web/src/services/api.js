@@ -48,6 +48,7 @@ export const changePassword = (currentPassword, newPassword) =>
 // ---- data access
 export const requestAccess = (form) => request('/access/request', { method: 'POST', body: form, auth: true })
 export const getMyAccess = () => request('/me/access', { auth: true })
+export const submitDataRequest = (form) => request('/data-requests', { method: 'POST', body: form, auth: true })
 
 // The first rows of a dataset with an approved token (data-access API, any server version):
 // { data: [{column: value}], pagination: { page, limit, total, pages } }

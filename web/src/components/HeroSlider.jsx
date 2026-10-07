@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
+import RequestDataButton from './RequestData'
 import { HERO_IMAGE, themeOf } from '../data/themes'
 import { datasetPath, fmtNumber } from '../services/format'
 
@@ -40,6 +41,7 @@ export default function HeroSlider({ datasets = [], stats }) {
                        water and services, documented and ready to use.</p>
                     <div className="hero-actions">
                       <Link to="/datasets" className="btn btn-light">Explore datasets <Icon name="arrow" size={16} /></Link>
+                      <RequestDataButton className="btn btn-light" />
                       <Link to="/about" className="btn btn-ghost">Learn more</Link>
                     </div>
                     {stats && <p className="hero-meta"><Icon name="layers" size={15} /> {fmtNumber(stats.datasets)} datasets ·

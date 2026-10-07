@@ -11,7 +11,7 @@ import { passwordIsValid } from './SignUpPage'
 
 const TABS = [['overview', 'Overview'], ['access', 'My data access'], ['password', 'Change password']]
 const STATUS = { approved: ['Approved', 'b-green'], pending: ['Waiting for review', 'b-amber'],
-  revoked: ['Revoked', 'b-red'], expired: ['Expired', 'b-red'], rejected: ['Rejected', 'b-red'] }
+  revoked: ['Revoked', 'b-red'], expired: ['Expired', 'b-red'], rejected: ['Rejected', 'b-red'], declined: ['Not approved', 'b-red'] }
 
 export default function ProfilePage() {
   const { user } = useAuth()
@@ -64,21 +64,25 @@ function MyAccess() {
   return (
     <>
       <div className="table-wrap"><table className="table">
-        <thead><tr><th>Dataset</th><th>Status</th><th>Token</th><th>Valid until</th></tr></thead>
+        <thead><tr><th>Dataset</th><th>Status</th><th>Token / download</th><th>Valid until</th></tr></thead>
         <tbody>{rows.map((r) => {
           const [label, cls] = STATUS[r.status] || [r.status, 'b-grey']
           return (
             <tr key={r.id} className={current?.id === r.id ? 'picked' : ''}>
-              <td><Link to={datasetPath(r.dataset)}><b>{r.datasetTitle || r.dataset}</b></Link><div className="muted small">{r.requested}</div></td>
+              <td>{r.dataset && r.kind !== 'package' ? <Link to={datasetPath(r.dataset)}><b>{r.datasetTitle || r.dataset}</b></Link>
+                : <b>{r.status === 'approved' || r.status === 'expired' ? r.datasetTitle : (r.dataRequested || r.datasetTitle)}</b>}
+                <div className="muted small">{r.requested}{r.kind === 'package' ? ` · Data request${r.reference ? ` ${r.reference}` : ''}` : ' · API token'}</div></td>
               <td><span className={`badge ${cls}`}>{label}</span></td>
-              <td>{r.token ? (
+              <td>{r.downloadUrl ? (
+                <a className="btn btn-sm btn-primary" href={r.downloadUrl}><Icon name="download" size={14} /> Download data</a>
+              ) : r.token ? (
                 <span className="token-cell">
                   <code>{shown[r.id] ? r.token : `${'•'.repeat(10)}${r.token.slice(-4)}`}</code>
                   <button className="btn btn-sm" onClick={() => setShown({ ...shown, [r.id]: !shown[r.id] })}>{shown[r.id] ? 'Hide' : 'Show'}</button>
                   <button className="btn btn-sm" onClick={() => copyText(r.token)}><Icon name="copy" size={14} /></button>
                   <button className="btn btn-sm btn-primary" onClick={() => setPick(r.id)}>Use in code</button>
                 </span>) : <span className="muted small">{r.status === 'pending' ? 'After approval' : '—'}</span>}</td>
-              <td className="small">{r.token && r.expires ? new Date(r.expires * 1000).toLocaleDateString() : '—'}</td>
+              <td className="small">{(r.token || r.downloadUrl) && r.expires ? new Date(r.expires * 1000).toLocaleDateString() : '—'}</td>
             </tr>)
         })}</tbody>
       </table></div>

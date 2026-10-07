@@ -5,6 +5,12 @@ mailer.py - the emails access_api.py sends.
     approved          ->  to the requester, with the token and how to use it
     revoked           ->  to the requester
 
+    data request (public portal, kind "package"):
+    package_requested ->  to the requester (one email for all datasets) + team alert
+    package_approved  ->  to the requester: private download link, valid 30 days
+    package_revoked   ->  to the requester: the link no longer works
+    declined          ->  to the requester: the request was refused (with the reason)
+
 Configure once, in the window that starts access_api.py:
 
     set SMTP_HOST=smtp.gmail.com          (Outlook/Office 365: smtp.office365.com)
@@ -145,3 +151,89 @@ def revoked(r):
             "longer works. Reply to this email if you think this is a mistake.\n")
     return send(r["email"], f"GeoHub: access revoked for {ds}", text,
                 _wrap("Your access was revoked", f"<p>{html.escape(text)}</p>"))
+
+
+# ------------------------------------------------------------------ data requests (public portal)
+def _days_left(r):
+    return time.strftime("%d %B %Y", time.localtime(r["expires"])) if r.get("expires") else "further notice"
+
+
+def package_requested(entries):
+    """One receipt for a request that may cover several datasets, and one alert to the team."""
+    c = _cfg()
+    r = entries[0]
+    titles = [e.get("dataRequested") or e.get("datasetTitle") or e["dataset"] for e in entries]
+    listing = "\n".join(f"  - {t}" for t in titles)
+    text = (f"Hello {r['name']},\n\nWe received your data request (reference {r.get('group') or r['id']}) for:\n"
+            f"{listing}\n\nThe Rwanda Space Agency team will review it. If it is approved "
+            "you will receive an email with a private download link, valid for 30 days.\n")
+    items = "".join(f"<li>{html.escape(t)}</li>" for t in titles)
+    res = send(r["email"], "Rwanda Space Agency: data request received", text, _wrap(
+        "Your data request was received",
+        f"<p>Hello {html.escape(r['name'])},</p><p>We received your data request "
+        f"(reference <code>{html.escape(r.get('group') or r['id'])}</code>) for:</p><ul>{items}</ul>"
+        "<p>The Rwanda Space Agency team will review it. If it is approved you will receive "
+        "an email with a private download link, valid for <b>30 days</b>.</p>"))
+    if c["team"]:
+        send(c["team"], f"Data request from {r['name']} ({r.get('organisation')})",
+             f"{r['name']} <{r['email']}>, phone {r.get('phone') or '-'}\n"
+             f"Institution: {r.get('organisation')} <{r.get('institutionEmail') or '-'}>\n"
+             f"What data:\n{listing}\n\nReason:\n{r.get('reason') or r.get('note') or '-'}\n\n"
+             "Approve it on the Data access page of GeoHub and choose the dataset(s) to send.")
+    return res
+
+
+def package_approved(r, days):
+    """One download link per dataset, plus one link for everything."""
+    c = _cfg()
+    base = f"{c['public']}/package/{r['token']}"
+    fqns = r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])
+    titles = r.get("datasetTitles") or [f.split(".")[-1] for f in fqns]
+    links = [(t, f"{base}/{i}") for i, t in enumerate(titles, 1)]
+    until = _days_left(r)
+    asked = r.get("dataRequested")
+    text = (f"Hello {r['name']},\n\nYour data request{f' ({asked})' if asked else ''} was approved.\n\n"
+            + "".join(f"{t}:\n{u}\n\n" for t, u in links)
+            + (f"Everything in one zip:\n{base}\n\n" if len(links) > 1 else "")
+            + f"The links work until {until} (30 days). Tables come as an Excel file (a Data sheet and a "
+            "Metadata sheet); map layers come as a zip with GeoJSON, Shapefile and metadata.json.\n\n"
+            "Keep the links private and cite the Rwanda Space Agency when you use the data.\n")
+    rows = "".join(
+        f'<tr><td style="padding:10px 12px;border-bottom:1px solid #E6EBF0">{html.escape(t)}</td>'
+        f'<td style="padding:10px 12px;border-bottom:1px solid #E6EBF0;text-align:right">'
+        f'<a href="{html.escape(u)}" style="background:#009DD7;color:#fff;padding:7px 16px;border-radius:999px;'
+        f'text-decoration:none;font-weight:600;font-size:13px">Download</a></td></tr>' for t, u in links)
+    every = (f'<p><a href="{html.escape(base)}">Download everything in one zip</a></p>' if len(links) > 1 else "")
+    return send(r["email"], "Rwanda Space Agency: your data is ready", text, _wrap(
+        "Your data is ready",
+        f"<p>Hello {html.escape(r['name'])},</p><p>Your data request"
+        f"{(' (<i>' + html.escape(asked) + '</i>)') if asked else ''} was approved.</p>"
+        f'<table style="border-collapse:collapse;width:100%;border:1px solid #E6EBF0;border-radius:8px">{rows}</table>'
+        f"{every}<p style=\"color:#55636F\">The links work until <b>{until}</b> (30 days).</p>"
+        "<p>Tables come as an Excel file with a <i>Data</i> sheet and a <i>Metadata</i> sheet. "
+        "Map layers come as a zip with GeoJSON, Shapefile and <code>metadata.json</code>.</p>"
+        "<p>Keep the links private and cite the Rwanda Space Agency when you use the data.</p>"))
+
+
+def package_revoked(r):
+    ds = r.get("datasetTitle") or r.get("dataset")
+    text = (f"Hello {r['name']},\n\nYour access to \"{ds}\" has been revoked by the Rwanda Space Agency. "
+            "The download link no longer works. Reply to this email if you think this is a mistake.\n")
+    return send(r["email"], f"Rwanda Space Agency: data access revoked - {ds}", text,
+                _wrap("Your data access was revoked",
+                      f"<p>Hello {html.escape(r['name'])},</p><p>Your access to <b>{html.escape(ds)}</b> "
+                      "has been revoked by the Rwanda Space Agency. The download link no longer works.</p>"
+                      "<p>Reply to this email if you think this is a mistake.</p>"))
+
+
+def declined(r):
+    asked = r.get("dataRequested") or r.get("datasetTitle") or r.get("dataset")
+    why = r.get("declineReason")
+    text = (f"Hello {r['name']},\n\nThe Rwanda Space Agency could not approve your data request "
+            f"({asked}).\n" + (f"\nReason: {why}\n" if why else "")
+            + "\nReply to this email if you have questions or want to send more information.\n")
+    return send(r["email"], "Rwanda Space Agency: data request not approved", text, _wrap(
+        "Your data request was not approved",
+        f"<p>Hello {html.escape(r['name'])},</p><p>The Rwanda Space Agency could not approve your data request "
+        f"(<i>{html.escape(asked or '')}</i>).</p>" + (f"<p><b>Reason:</b> {html.escape(why)}</p>" if why else "")
+        + "<p>Reply to this email if you have questions or want to send more information.</p>"))
