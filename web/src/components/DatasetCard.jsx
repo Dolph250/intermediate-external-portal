@@ -24,7 +24,7 @@ export default function DatasetCard({ d, onMap }) {
       </div>
       <div className="dcard-body">
         <h3>{d.title}</h3>
-        <p>{d.description || 'No description yet.'}</p>
+        <p>{d.summary || d.description || 'No description yet.'}</p>
         <div className="dcard-meta">
           <span title="Views"><Icon name="eye" size={14} /> {fmtNumber(d.views)}</span>
           <span title="Downloads"><Icon name="download" size={14} /> {fmtNumber(d.downloads)}</span>

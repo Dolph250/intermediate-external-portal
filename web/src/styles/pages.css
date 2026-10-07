@@ -241,3 +241,17 @@
   margin: 18px 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
 .notebook-cta h3 { margin: 0 0 2px; font-size: 1.02rem; }
 .notebook-cta p { margin: 0; }
+
+/* ===== dataset description sections ===== */
+.desc-blocks { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.desc-blocks .detail-desc { margin: 0; }
+.desc-line { display: block; }
+.desc-facts { margin: 0; color: var(--ink-2); }
+.desc-facts b, .desc-callout b { color: var(--ink); }
+.desc-heading { margin: 8px 0 0; font-size: 1rem; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
+.desc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 22px; margin: 0; }
+.desc-list > div { border-left: 3px solid var(--rsa-blue); padding: 2px 0 2px 12px; }
+.desc-list dt { font-size: .76rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; color: var(--ink-3); }
+.desc-list dd { margin: 2px 0 0; color: var(--ink); }
+.desc-callout { margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(247, 148, 29, .1);
+  border: 1px solid rgba(247, 148, 29, .3); color: var(--ink-2); }
