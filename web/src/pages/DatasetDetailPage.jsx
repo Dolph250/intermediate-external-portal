@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import Loader from '../components/Loader'
 import ShareButtons from '../components/ShareButtons'
 import CodeSnippets from '../components/CodeSnippets'
+import MapModal from '../components/MapModal'
 import { useAuth } from '../context/AuthContext'
 import { useCatalogue } from '../context/CatalogueContext'
 import { themeOf } from '../data/themes'
@@ -16,6 +17,9 @@ const PURPOSES = [
   ['JOURNALISM', 'Journalism'], ['OTHER', 'Other (NGO, personal…)'],
 ]
 
+// One view per page visit (development mode mounts pages twice; ignore a repeat within 3 s).
+const lastView = new Map()
+
 export default function DatasetDetailPage() {
   const { fqn: raw } = useParams()
   const fqn = decodeURIComponent(raw)
@@ -23,12 +27,17 @@ export default function DatasetDetailPage() {
   const { update } = useCatalogue()
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
-  const [tab, setTab] = useState('overview')
+  const [params] = useSearchParams()
+  const TABS = ['overview', 'metadata', 'preview', 'access']
+  const [tab, setTab] = useState(TABS.includes(params.get('tab')) ? params.get('tab') : 'overview')
+  const [showMap, setShowMap] = useState(false)
 
   useEffect(() => {
-    setD(null); setError(null); setTab('overview'); window.scrollTo(0, 0)
+    setD(null); setError(null); setTab(TABS.includes(params.get('tab')) ? params.get('tab') : 'overview'); window.scrollTo(0, 0)
     getDataset(fqn).then((x) => {
       setD(x)
+      if (Date.now() - (lastView.get(fqn) || 0) < 3000) return
+      lastView.set(fqn, Date.now())
       countView(fqn, visitorId()).then((r) => { setD((cur) => cur && { ...cur, views: r.views }); update(fqn, { views: r.views }) }).catch(() => {})
     }).catch((e) => setError(e.message))
   }, [fqn])
@@ -43,7 +52,7 @@ export default function DatasetDetailPage() {
 
       <article className="detail-card">
         <div className="detail-head">
-          <span className="detail-icon" style={{ background: `${th.color}22`, color: th.color }}>{th.icon}</span>
+          <span className="detail-icon" style={{ background: `${th.color}22`, color: th.color }}><Icon name={th.icon} size={32} /></span>
           <div>
             <h1>{d.title}</h1>
             <div className="badges">
@@ -65,7 +74,12 @@ export default function DatasetDetailPage() {
           <span><Icon name="share" size={17} /> Shares: <b>{fmtNumber(d.shares)}</b></span>
           <span><Icon name="calendar" size={17} /> Last updated: <b>{fmtDateTime(d.updatedAt)}</b></span>
         </div>
-        <ShareButtons fqn={d.fqn} title={d.title} onShared={(shares) => setD({ ...d, shares })} />
+        <div className="detail-actions">
+          {d.hasMap && <button className="btn btn-outline" onClick={() => setShowMap(true)}><Icon name="pin" size={16} /> View map</button>}
+          <button className="btn btn-primary" onClick={() => { setTab('access'); document.querySelector('.detail-tabs')?.scrollIntoView({ behavior: 'smooth' }) }}>
+            <Icon name="download" size={16} /> API access</button>
+        </div>
+        <ShareButtons fqn={d.fqn} title={d.title} onShared={(shares) => { setD((cur) => ({ ...cur, shares })); update(fqn, { shares }) }} />
       </article>
 
       <div className="detail-tabs">
@@ -81,6 +95,7 @@ export default function DatasetDetailPage() {
           {tab === 'access' && <Access d={d} />}
         </div>
       </div>
+      {showMap && <MapModal dataset={d} onClose={() => setShowMap(false)} />}
     </div>
   )
 }
@@ -182,7 +197,12 @@ function Access({ d }) {
     e.preventDefault(); setErr(null)
     if (!form.purposes.length) return setErr('Choose at least one purpose.')
     setBusy(true)
-    try { await requestAccess({ fqn: d.fqn, ...form }); setMsg('Request sent. You will receive an email once it is approved.'); load() }
+    try {
+      const r = await requestAccess({ fqn: d.fqn, ...form })
+      setMsg(r.status === 'approved' ? 'Access granted. Your token is below and was emailed to you.'
+                                     : 'Request sent. This dataset is restricted, so an RSA data steward reviews it; you will get an email.')
+      load()
+    }
     catch (e2) { setErr(e2.message) } finally { setBusy(false) }
   }
 
@@ -207,7 +227,9 @@ function Access({ d }) {
                   placeholder="Project, organisation, expected outputs…" /></label>
       {err && <p className="alert error">{err}</p>}
       {msg && <p className="alert success">{msg}</p>}
-      <button className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Request access'}</button>
+      <p className="muted small">{d.restricted ? 'Restricted dataset: an RSA data steward reviews the request.'
+        : 'Public dataset: access is granted at once and your token appears here.'}</p>
+      <button className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : d.restricted ? 'Request access' : 'Get access now'}</button>
     </form>
   )
 }

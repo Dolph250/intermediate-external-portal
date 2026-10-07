@@ -6,7 +6,7 @@ import PasswordInput from '../components/PasswordInput'
 import CodeSnippets from '../components/CodeSnippets'
 import { useAuth } from '../context/AuthContext'
 import { changePassword, getMyAccess, setToken } from '../services/api'
-import { datasetPath } from '../services/format'
+import { datasetPath, copyText } from '../services/format'
 import { passwordIsValid } from './SignUpPage'
 
 const TABS = [['overview', 'Overview'], ['access', 'My data access'], ['password', 'Change password']]
@@ -75,7 +75,7 @@ function MyAccess() {
                 <span className="token-cell">
                   <code>{shown[r.id] ? r.token : `${'•'.repeat(10)}${r.token.slice(-4)}`}</code>
                   <button className="btn btn-sm" onClick={() => setShown({ ...shown, [r.id]: !shown[r.id] })}>{shown[r.id] ? 'Hide' : 'Show'}</button>
-                  <button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(r.token)}><Icon name="copy" size={14} /></button>
+                  <button className="btn btn-sm" onClick={() => copyText(r.token)}><Icon name="copy" size={14} /></button>
                   <button className="btn btn-sm btn-primary" onClick={() => setPick(r.id)}>Use in code</button>
                 </span>) : <span className="muted small">{r.status === 'pending' ? 'After approval' : '—'}</span>}</td>
               <td className="small">{r.token && r.expires ? new Date(r.expires * 1000).toLocaleDateString() : '—'}</td>

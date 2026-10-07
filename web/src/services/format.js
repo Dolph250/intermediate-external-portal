@@ -11,3 +11,6 @@ export function visitorId() {
     return v
   } catch { return 'anonymous' }
 }
+
+// Copy to the clipboard; quietly does nothing where the browser refuses.
+export const copyText = (text) => { try { navigator.clipboard?.writeText(text)?.catch(() => {}) } catch {} }
