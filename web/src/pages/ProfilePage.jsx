@@ -48,47 +48,86 @@ function Overview({ u }) {
 }
 
 function MyAccess() {
+  const [params] = useSearchParams()
+  const want = params.get('request')            // from the approval email: open this request
   const [data, setData] = useState(null)
   const [err, setErr] = useState(null)
-  const [pick, setPick] = useState(null)
+  const [pick, setPick] = useState(null)        // request whose token panel is open
   const [shown, setShown] = useState({})
-  useEffect(() => { getMyAccess().then((d) => { setData(d); setPick(d.requests.find((r) => r.token)?.id || null) }).catch((e) => setErr(e.message)) }, [])
+  const [copied, setCopied] = useState(null)
+  const [ds, setDs] = useState(0)               // dataset shown in the code examples
+  useEffect(() => {
+    getMyAccess().then((d) => {
+      setData(d)
+      const r = want && d.requests.find((x) => x.id === want || x.reference === want)
+      if (r?.token) setPick(r.id)
+      if (r) setTimeout(() => document.getElementById(`req-${r.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150)
+    }).catch((e) => setErr(e.message))
+  }, [want])
   if (err) return <p className="alert error">{err}</p>
   if (!data) return <Loader />
   const rows = data.requests
   const current = rows.find((r) => r.id === pick && r.token)
   if (!rows.length) {
-    return <p className="empty">No requests yet. Open any dataset and choose <b>Get the data</b> to request access.
+    return <p className="empty">No requests yet. Use <b>Request data</b> on the home page or on any dataset.
       <br /><Link to="/datasets" className="btn btn-primary" style={{ marginTop: 14 }}>Browse datasets</Link></p>
   }
+  const copy = (id, text) => { navigator.clipboard?.writeText(text); setCopied(id); setTimeout(() => setCopied(null), 1600) }
+  const openToken = (r) => { setPick(pick === r.id ? null : r.id); setDs(0) }
+  const list = current?.datasets?.length ? current.datasets : current ? [{ fqn: current.dataset, title: current.datasetTitle }] : []
+  const target = list[Math.min(ds, list.length - 1)]
   return (
     <>
       <div className="table-wrap"><table className="table">
-        <thead><tr><th>Dataset</th><th>Status</th><th>Token / download</th><th>Valid until</th></tr></thead>
+        <thead><tr><th>Dataset</th><th>Status</th><th>Access</th><th>Valid until</th></tr></thead>
         <tbody>{rows.map((r) => {
           const [label, cls] = STATUS[r.status] || [r.status, 'b-grey']
           return (
-            <tr key={r.id} className={current?.id === r.id ? 'picked' : ''}>
+            <tr key={r.id} id={`req-${r.id}`} className={current?.id === r.id || want === r.id ? 'picked' : ''}>
               <td>{r.dataset && r.kind !== 'package' ? <Link to={datasetPath(r.dataset)}><b>{r.datasetTitle || r.dataset}</b></Link>
                 : <b>{r.status === 'approved' || r.status === 'expired' ? r.datasetTitle : (r.dataRequested || r.datasetTitle)}</b>}
                 <div className="muted small">{r.requested}{r.kind === 'package' ? ` · Data request${r.reference ? ` ${r.reference}` : ''}` : ' · API token'}</div></td>
-              <td><span className={`badge ${cls}`}>{label}</span></td>
-              <td>{r.downloadUrl ? (
-                <a className="btn btn-sm btn-primary" href={r.downloadUrl}><Icon name="download" size={14} /> Download data</a>
-              ) : r.token ? (
+              <td><span className={`badge ${cls}`}>{label}</span>
+                {r.decisionReason && <div className="muted small" style={{ marginTop: 4, maxWidth: 260 }}>“{r.decisionReason}”</div>}</td>
+              <td>{r.token ? (
                 <span className="token-cell">
-                  <code>{shown[r.id] ? r.token : `${'•'.repeat(10)}${r.token.slice(-4)}`}</code>
-                  <button className="btn btn-sm" onClick={() => setShown({ ...shown, [r.id]: !shown[r.id] })}>{shown[r.id] ? 'Hide' : 'Show'}</button>
-                  <button className="btn btn-sm" onClick={() => navigator.clipboard?.writeText(r.token)}><Icon name="copy" size={14} /></button>
-                  <button className="btn btn-sm btn-primary" onClick={() => setPick(r.id)}>Use in code</button>
+                  <button className={`btn btn-sm ${current?.id === r.id ? 'btn-primary' : 'btn-outline'}`} onClick={() => openToken(r)}>
+                    <Icon name="lock" size={14} /> {current?.id === r.id ? 'Hide token' : 'Get token'}</button>
+                  {r.downloadUrl && <a className="btn btn-sm btn-primary" href={r.downloadUrl}><Icon name="download" size={14} /> Download data</a>}
                 </span>) : <span className="muted small">{r.status === 'pending' ? 'After approval' : '—'}</span>}</td>
-              <td className="small">{(r.token || r.downloadUrl) && r.expires ? new Date(r.expires * 1000).toLocaleDateString() : '—'}</td>
+              <td className="small">{r.token && r.expires ? new Date(r.expires * 1000).toLocaleDateString() : '—'}</td>
             </tr>)
         })}</tbody>
       </table></div>
-      {current && (<><h3 className="sub-title">Use “{current.datasetTitle}” from your code</h3>
-        <CodeSnippets fqn={current.dataset} token={current.token} base={data.publicUrl || undefined} /></>)}
-      <p className="muted small">Keep tokens private: every download is logged against them. An email is sent when a request is approved.</p>
+
+      {current && (
+        <section className="token-panel">
+          <h3 className="sub-title">Your access token{current.reference ? ` · ${current.reference}` : ''}</h3>
+          <p className="muted small">Use it to read the data from code (Python, R, curl). It works only for the datasets of this
+            request and stops when access expires or is revoked. Keep it private: every call is logged.</p>
+          <div className="token-box">
+            <code>{shown[current.id] ? current.token : `${'•'.repeat(18)}${current.token.slice(-4)}`}</code>
+            <button className="btn btn-sm" onClick={() => setShown({ ...shown, [current.id]: !shown[current.id] })}>
+              <Icon name="eye" size={14} /> {shown[current.id] ? 'Hide' : 'Show'}</button>
+            <button className="btn btn-sm btn-primary" onClick={() => copy(current.id, current.token)}>
+              <Icon name={copied === current.id ? 'check' : 'copy'} size={14} /> {copied === current.id ? 'Copied' : 'Copy token'}</button>
+          </div>
+          {current.datasets?.length > 0 && (<>
+            <h4 className="token-sub">Download one dataset</h4>
+            <ul className="token-files">{current.datasets.map((d) => (
+              <li key={d.fqn}><span>{d.title}</span>
+                <a className="btn btn-sm btn-outline" href={d.downloadUrl}><Icon name="download" size={14} /> Data + metadata</a></li>))}</ul>
+          </>)}
+          {target && (<>
+            <h4 className="token-sub">Use it in code</h4>
+            {list.length > 1 && (
+              <label className="token-pick">Dataset
+                <select value={ds} onChange={(e) => setDs(Number(e.target.value))}>
+                  {list.map((d, i) => <option key={d.fqn} value={i}>{d.title}</option>)}</select></label>)}
+            <CodeSnippets fqn={target.fqn} token={current.token} base={data.publicUrl || undefined} />
+          </>)}
+        </section>)}
+      <p className="muted small">An email is sent when a request is approved. You can always come back here for the token and the download.</p>
     </>
   )
 }
