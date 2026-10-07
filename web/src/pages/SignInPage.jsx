@@ -25,7 +25,7 @@ export default function SignInPage() {
         {err && <p className="alert error">{err}</p>}
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>
-      <p className="auth-switch">No account yet? <Link to="/signup">Create one</Link></p>
+      <p className="auth-switch">No account yet? <Link to={params.get('next') ? `/signup?next=${encodeURIComponent(params.get('next'))}` : '/signup'}>Create one</Link></p>
     </AuthLayout>
   )
 }

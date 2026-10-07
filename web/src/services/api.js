@@ -34,6 +34,7 @@ export const getThemes = () => request('/themes')
 export const getDatasets = () => request('/datasets')
 export const getDataset = (fqn) => request(`/datasets/${enc(fqn)}`)
 export const getSample = (fqn) => request(`/datasets/${enc(fqn)}/sample`)
+export const getMapLayer = (fqn, limit = 5000) => request(`/datasets/${enc(fqn)}/map?limit=${limit}`)
 export const countView = (fqn, visitor) => request(`/datasets/${enc(fqn)}/view`, { method: 'POST', body: { visitor } })
 export const countShare = (fqn, platform) => request(`/datasets/${enc(fqn)}/share`, { method: 'POST', body: { platform } })
 
@@ -47,6 +48,20 @@ export const changePassword = (currentPassword, newPassword) =>
 // ---- data access
 export const requestAccess = (form) => request('/access/request', { method: 'POST', body: form, auth: true })
 export const getMyAccess = () => request('/me/access', { auth: true })
+
+// The first rows of a dataset with an approved token (data-access API, any server version):
+// { data: [{column: value}], pagination: { page, limit, total, pages } }
+export async function getDataRows(fqn, token, limit = 10) {
+  const res = await fetch(`${ACCESS_API}/data/${fqn}?token=${encodeURIComponent(token)}&page=1&limit=${limit}`)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) { const e = new Error(data.detail || `Request failed (${res.status})`); e.status = res.status; throw e }
+  return data
+}
+
+// Download links for an approved token (served by the data-access API).
+// format: 'csv' (attributes) or 'geojson' (attributes + geometry, EPSG:4326)
+export const downloadUrl = (fqn, token, format = 'csv') =>
+  `${ACCESS_API}/data/${fqn}/download.${format}?token=${encodeURIComponent(token)}`
 
 // ---- "Ask the data" (local assistant while it has no server)
 export const CHAT_ENABLED = import.meta.env.VITE_ENABLE_CHAT === 'true'

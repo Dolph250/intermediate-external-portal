@@ -20,6 +20,8 @@ Endpoints
     GET  /data/{fqn}?token=&page=&limit=       rows as JSON
     GET  /data/{fqn}/download.csv?token=       the whole table as CSV
     GET  /data/{fqn}/preview?token=            first 10 rows
+    GET  /data/{fqn}/download.geojson?token=   the whole layer as GeoJSON, with geometry (EPSG:4326)
+    GET  /data/{fqn}/download.zip?token=       data (built-in format) + metadata JSON/CSV + README, zipped
 
 Run (Windows cmd, from D:\\dbinfra\\geohub-portal):
     set OM_TOKEN=<OpenMetadata token>        to read the catalogue
@@ -42,7 +44,7 @@ import requests
 import mailer
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 OM = os.environ.get("OM_URL", "http://localhost:8585/api/v1")
 OM_TOKEN = os.environ.get("OM_TOKEN", "")
@@ -107,7 +109,7 @@ def bump_stats(fqn, path, rows):
     s = stats.setdefault(fqn, {"calls": 0, "csv": 0, "rows": 0})
     s["calls"] += 1
     s["rows"] += int(rows or 0)
-    if path.endswith("download.csv"):
+    if path.endswith(("download.csv", "download.geojson", "download.zip")):   # file downloads
         s["csv"] += 1
     s["lastAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
     STATS.write_text(json.dumps(stats, indent=1), encoding="utf-8")
@@ -326,6 +328,120 @@ def read_agol(item_id, limit, offset):
     return cols, rows, count.get("count", len(rows))
 
 
+# ---------------------------------------------------------- geometry (map + GeoJSON)
+# The rows above leave geometry out. These helpers return features WITH geometry, in
+# EPSG:4326, for the public portal's map ("Visualize") and the GeoJSON download.
+GEOM_NAMES = {"geom", "geometry", "the_geom", "shape", "wkb_geometry", "geog"}
+_geo_cache = {}
+
+
+def _round(coords, nd):
+    if coords and isinstance(coords[0], (int, float)):
+        return [round(c, nd) for c in coords]
+    return [_round(c, nd) for c in coords]
+
+
+def _shape_features(feats, round_to=None, fields=None):
+    out = []
+    for f in feats:
+        g = f.get("geometry")
+        if not g:
+            continue
+        if round_to is not None and g.get("coordinates") is not None:
+            g = {"type": g["type"], "coordinates": _round(g["coordinates"], round_to)}
+        props = f.get("properties") or {}
+        if fields is not None:
+            props = {k: props.get(k) for k in fields}
+        out.append({"type": "Feature", "geometry": g, "properties": props})
+    return out
+
+
+def _exported_features(table_name):
+    path = _export_dir() / f"{table_name}.geojson.gz"
+    if not path.exists():
+        return None
+    mtime = path.stat().st_mtime
+    hit = _geo_cache.get(table_name)
+    if not hit or hit[0] != mtime:
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            feats = json.load(fh).get("features", [])
+        if len(_geo_cache) >= 4:
+            _geo_cache.pop(next(iter(_geo_cache)))
+        hit = _geo_cache[table_name] = (mtime, feats)
+    return hit[1]
+
+
+def _postgis_features(table_name, limit):
+    conn = psycopg2.connect(**PG)
+    try:
+        conn.set_session(readonly=True, autocommit=True)
+        with conn.cursor() as cur:
+            cur.execute("SET statement_timeout = 30000")
+            cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
+                           WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position""",
+                        (table_name,))
+            cols = cur.fetchall()
+            geo = next((c for c, t in cols if t in ("geometry", "geography")), None)
+            if not geo:
+                raise HTTPException(404, f"{table_name} has no geometry column to map.")
+            attrs = [c for c, t in cols if t not in ("geometry", "geography")]
+            g = f'"{geo}"::geometry'
+            quoted = ", ".join(f'"{c}"' for c in attrs)
+            cur.execute(
+                f"SELECT ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
+                f"ELSE ST_Transform({g}, 4326) END, 6){', ' + quoted if quoted else ''} "
+                f'FROM public."{table_name}" WHERE "{geo}" IS NOT NULL LIMIT %s', (limit,))
+            feats = [{"type": "Feature", "geometry": json.loads(r[0]) if r[0] else None,
+                      "properties": dict(zip(attrs, r[1:]))} for r in cur.fetchall()]
+            cur.execute(f'SELECT count(*) FROM public."{table_name}" WHERE "{geo}" IS NOT NULL')
+            total = cur.fetchone()[0]
+    finally:
+        conn.close()
+    return feats, total
+
+
+def _agol_features(item_id, limit):
+    token = os.environ.get("AGOL_TOKEN")
+    if not token:
+        if not (AGOL_USER and AGOL_PASSWORD):
+            raise HTTPException(500, "ArcGIS credentials are not set on this service.")
+        token = requests.post(f"{AGOL}/sharing/rest/generateToken", timeout=30, data={
+            "username": AGOL_USER, "password": AGOL_PASSWORD, "referer": AGOL,
+            "expiration": 60, "f": "json"}).json().get("token")
+    meta = requests.get(f"{AGOL}/sharing/rest/content/items/{item_id}", timeout=30,
+                        params={"f": "json", "token": token}).json()
+    url = meta.get("url")
+    if not url:
+        raise HTTPException(404, "That ArcGIS item has no service URL.")
+    gj = requests.get(f"{url}/0/query", timeout=60, params={
+        "where": "1=1", "outFields": "*", "returnGeometry": "true", "outSR": 4326,
+        "resultRecordCount": limit, "f": "geojson", "token": token}).json()
+    count = requests.get(f"{url}/0/query", timeout=30, params={
+        "where": "1=1", "returnCountOnly": "true", "f": "json", "token": token}).json()
+    return gj.get("features", []), count.get("count", len(gj.get("features", [])))
+
+
+def read_geojson(table, limit, round_to=None, fields=None):
+    """Features with geometry for one catalogued table: (features, total).
+
+    Order of sources: ArcGIS item (extension.agolItemId), then the exported layer file
+    (MAP_DATA_DIR/<table>.geojson.gz, the same files as the internal map), then PostGIS.
+    """
+    item = (table.get("extension") or {}).get("agolItemId")
+    if item:
+        feats, total = _agol_features(item, limit)
+    else:
+        exported = _exported_features(table["name"])
+        if exported is not None:
+            feats, total = exported[:limit], len(exported)
+        elif os.environ.get("PG_ENABLED", "1") != "0" and PG["password"]:
+            feats, total = _postgis_features(table["name"], limit)
+        else:
+            raise HTTPException(503, f"The map layer of {table['name']} is not available on this server yet. "
+                                     "Ask a GeoHub admin to export it (export_layers.py).")
+    return _shape_features(feats, round_to, fields), total
+
+
 def fetch(fqn, limit, offset):
     table = om_table(fqn)
     item = (table.get("extension") or {}).get("agolItemId")
@@ -370,6 +486,58 @@ def download(fqn: str, token: str = Query(...)):
     return StreamingResponse(
         iter([buf.getvalue()]), media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
+
+
+@app.get("/data/{fqn}/download.geojson")
+def download_geojson(fqn: str, token: str = Query(...)):
+    """The layer with its geometry, for GIS software (QGIS, ArcGIS Pro, geopandas)."""
+    db, req = find_token(token)
+    if req["dataset"] != fqn:
+        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    feats, total = read_geojson(om_table(fqn), MAX_ROWS)
+    log_use(db, req, f"/data/{fqn}/download.geojson", len(feats))
+    body = json.dumps({"type": "FeatureCollection", "features": feats}, default=str)
+    name = fqn.split(".")[-1]
+    return Response(body, media_type="application/geo+json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.geojson"'})
+
+
+# ------------------------------------------------- dataset + metadata as one ZIP
+# The "Download" button on the public portal. The ZIP holds (see dataset_package.py):
+#     <name>.<geojson|csv>   the data in its own (built-in) format
+#     <name>_metadata.json   catalogue metadata, machine-readable
+#     <name>_metadata.csv    the same metadata as a table
+#     README.txt             a plain-language description of the whole dataset
+import dataset_package
+
+builtin_format = dataset_package.builtin_format
+
+
+@app.get("/data/{fqn}/download.zip")
+def download_zip(fqn: str, token: str = Query(...)):
+    """The dataset in its built-in format, its metadata (JSON + CSV) and a README, zipped."""
+    db, req = find_token(token)
+    if req["dataset"] != fqn:
+        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    table = om_table(fqn)
+    fmt, note = builtin_format(table), None
+    if fmt == "geojson":
+        try:
+            feats, total = read_geojson(table, MAX_ROWS)
+            body, file_name, records = dataset_package.build_zip(
+                table, "geojson", features=feats, total=total, req=req, max_rows=MAX_ROWS)
+        except HTTPException as e:
+            if e.status_code not in (404, 503):
+                raise
+            # the geometry layer is not on this server yet: still give the attribute table
+            fmt, note = "csv", f"Geometry was not available on the server ({e.detail}), so the table is CSV."
+    if fmt == "csv":
+        cols, rows, total = fetch(fqn, MAX_ROWS, 0)
+        body, file_name, records = dataset_package.build_zip(
+            table, "csv", cols=cols, rows=rows, total=total, req=req, note=note, max_rows=MAX_ROWS)
+    log_use(db, req, f"/data/{fqn}/download.zip", records)
+    return Response(body, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
 
 
 @app.get("/access/mine")

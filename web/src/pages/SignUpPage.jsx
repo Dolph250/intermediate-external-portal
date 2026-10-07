@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AuthLayout from './AuthLayout'
 import PasswordInput from '../components/PasswordInput'
 import { useAuth } from '../context/AuthContext'
@@ -11,6 +11,9 @@ const phoneIsValid = (p) => /^\+?\d{9,15}$/.test(p.replace(/[\s-]/g, ''))
 export default function SignUpPage() {
   const { signUp } = useAuth()
   const navigate = useNavigate()
+  // ?next= brings people back to where they were (e.g. a dataset's Download sub-tab)
+  const [params] = useSearchParams()
+  const next = params.get('next')
   const [f, setF] = useState({ firstName: '', lastName: '', email: '', phone: '+250 ', organisation: '', password: '', confirm: '', terms: false })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -26,7 +29,7 @@ export default function SignUpPage() {
     try {
       const { confirm, terms, ...form } = f
       await signUp(form)
-      navigate('/profile', { replace: true })
+      navigate(next || '/profile', { replace: true })
     } catch (e2) { setErr(e2.message) } finally { setBusy(false) }
   }
 
@@ -50,7 +53,7 @@ export default function SignUpPage() {
         {err && <p className="alert error">{err}</p>}
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
       </form>
-      <p className="auth-switch">Already have an account? <Link to="/signin">Sign in</Link></p>
+      <p className="auth-switch">Already have an account? <Link to={next ? `/signin?next=${encodeURIComponent(next)}` : '/signin'}>Sign in</Link></p>
     </AuthLayout>
   )
 }
