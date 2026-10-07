@@ -97,7 +97,7 @@ def _bridge(asgi_app, error, label, wait_time=300):
 # Routes anyone may call without the key (method, path or path-prefix ending in /)
 PUBLIC = {
     "catalogue": [("GET", "/docs"), ("GET", "/openapi.json"), ("GET", "/portal-api/auth/health")],
-    "access": [("POST", "/access/request"), ("GET", "/data/"), ("GET", "/health"),
+    "access": [("POST", "/access/request"), ("GET", "/data/"), ("GET", "/package/"), ("GET", "/health"),
                ("GET", "/docs"), ("GET", "/openapi.json")],
     "maps": [("GET", "/health"), ("GET", "/docs"), ("GET", "/openapi.json")],
 }

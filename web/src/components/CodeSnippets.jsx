@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { copyText } from '../services/format'
 import { ACCESS_API } from '../services/api'
 
 // Ready-to-paste examples for an approved token.
@@ -43,7 +44,7 @@ export default function CodeSnippets({ fqn, token, base }) {
       </div>
       <div className="codebox">
         <pre>{code}</pre>
-        <button className="btn btn-sm" onClick={() => { navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>
+        <button className="btn btn-sm" onClick={() => { copyText(code); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>
           {copied ? 'Copied' : 'Copy'}</button>
       </div>
     </div>

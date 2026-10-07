@@ -11,7 +11,8 @@ data steward approves the request in the internal GeoHub portal.
     GET  /themes
     GET  /datasets                       public datasets (search/sort happen in the browser)
     GET  /datasets/{fqn}                 one dataset: columns, tags, stats
-    GET  /datasets/{fqn}/sample          up to 10 sample rows (not for restricted datasets)
+    GET  /datasets/{fqn}/sample          first rows: 10 if >30 rows, else 5 (not for restricted)
+    GET  /datasets/{fqn}/map?limit=      features with geometry for the "Visualize" map (not for restricted)
     POST /datasets/{fqn}/view            {visitor}   counts one view per visitor per day
     POST /datasets/{fqn}/share           {platform}  counts a share
     POST /auth/signup                    {firstName,lastName,email,phone,organisation,password}
@@ -20,6 +21,10 @@ data steward approves the request in the internal GeoHub portal.
     POST /auth/change-password           {currentPassword,newPassword}
     POST /access/request                 {fqn,usageType,purposes,note}   (signed in)
     GET  /me/access                      my requests and tokens         (signed in)
+    POST /data-requests                  {firstName,lastName,email,phone,institution,institutionEmail,
+                                          dataRequested,reason,portalUrl,datasets?}  (signed in)
+                                          -> one entry in the Data access queue (kind "package"); the admin
+                                             picks the dataset(s) when approving; the requester gets a 30-day link
 
 Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_DB_URL         postgresql DSN, e.g. "dbname=rsa_public_portal user=postgres password=... host=localhost"
@@ -28,6 +33,8 @@ Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_EXCLUDE_TAGS   datasets with any of these tags are hidden (default: PII.Sensitive)
     PUBLIC_AUTH_SECRET    signing key for sign-in tokens (generated and saved if missing)
     PUBLIC_PORTAL_ORIGINS allowed browser origins (default *)
+    PUBLIC_MAP_LIMIT      most features drawn on the "Visualize" map (default 5000)
+    PUBLIC_MAP_FIELDS     attribute columns shown in map pop-ups (default 6); the full table needs a download
     ACCESS_STORE, ACCESS_PUBLIC_URL  shared with access_api.py (same request queue)
 
 Run locally:   python public_api.py init-db      (once)
@@ -45,7 +52,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import requests
 from fastapi import Body, FastAPI, Header, HTTPException
@@ -56,6 +63,28 @@ try:
     import psycopg2.extras
 except ImportError:  # pragma: no cover
     psycopg2 = None
+
+
+def _load_env_file():
+    """Read ~/.geohub.env (or GEOHUB_ENV) like the live server does, so the command
+    line (python public_api.py init-db) sees the same settings. Values may contain
+    spaces (PUBLIC_DB_URL) and the file may have Windows line endings."""
+    path = Path(os.path.expanduser(os.environ.get("GEOHUB_ENV", "~/.geohub.env")))
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip().replace("\r", "")
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip().removeprefix("export ").strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        os.environ.setdefault(key, value)
+
+
+_load_env_file()
 
 # The access queue and the emails are shared with the internal portal.
 import access_api as access
@@ -73,10 +102,28 @@ DB_URL = os.environ.get("PUBLIC_DB_URL", "dbname=rsa_public_portal user=postgres
 DATA = Path(os.path.expanduser(os.environ.get("GEOHUB_DATA", "~/geohub_data")))
 DATA.mkdir(parents=True, exist_ok=True)
 CACHE_SECONDS = int(os.environ.get("PUBLIC_CACHE_SECONDS", "300"))
-TOKEN_DAYS = 7
+TOKEN_DAYS = 7                                   # sign-in session length
+# Public requests are approved at once (restricted datasets still wait for a person).
+AUTO_APPROVE = os.environ.get("PUBLIC_AUTO_APPROVE", "1") != "0"
+ACCESS_DAYS = int(os.environ.get("PUBLIC_ACCESS_DAYS", "90"))
+# 0 = every visit counts (default). Set e.g. PUBLIC_VIEW_WINDOW=1800 to count one view per visitor per 30 min.
+VIEW_WINDOW = int(os.environ.get("PUBLIC_VIEW_WINDOW", "0"))
 
 app = FastAPI(title="RSA Geospatial Data Portal API", version="1.0.0",
               description="Public catalogue, visitor accounts and data-access requests.")
+@app.middleware("http")
+async def _json_errors(request, call_next):
+    """An unexpected error becomes a JSON 500 that still passes through CORS,
+    so the browser shows the real message instead of a misleading CORS error."""
+    try:
+        return await call_next(request)
+    except Exception as e:  # pragma: no cover
+        import traceback
+        traceback.print_exc()
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": f"Server error: {type(e).__name__}: {e}"}, status_code=500)
+
+
 app.add_middleware(CORSMiddleware,
                    allow_origins=[o.strip() for o in os.environ.get("PUBLIC_PORTAL_ORIGINS", "*").split(",") if o.strip()],
                    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
@@ -86,15 +133,30 @@ app.add_middleware(CORSMiddleware,
 def db():
     if psycopg2 is None:
         raise HTTPException(500, "psycopg2 is not installed on this server.")
+    if not os.environ.get("PUBLIC_DB_URL"):
+        raise HTTPException(503, "PUBLIC_DB_URL is not set (add it to ~/.geohub.env).")
     try:
         conn = psycopg2.connect(DB_URL, connect_timeout=10)
     except Exception as e:
-        raise HTTPException(503, f"The portal database is not reachable ({type(e).__name__}).")
+        reason = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+        raise HTTPException(503, f"The portal database is not reachable ({reason}).")
     conn.autocommit = True
     return conn
 
 
+_schema_ready = False
+
+
+def ensure_schema():
+    """CREATE TABLE IF NOT EXISTS ... once per process, so a new database just works."""
+    global _schema_ready
+    if not _schema_ready:
+        init_db()
+        _schema_ready = True
+
+
 def query(sql, params=(), one=False):
+    ensure_schema()
     conn = db()
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -102,18 +164,60 @@ def query(sql, params=(), one=False):
             if cur.description is None:
                 return None
             return cur.fetchone() if one else cur.fetchall()
+    except psycopg2.Error as e:
+        raise HTTPException(503, f"Portal database error: {str(e).strip().splitlines()[0]}")
     finally:
         conn.close()
 
 
 def init_db():
-    sql = (Path(__file__).with_name("schema.sql")).read_text(encoding="utf-8")
+    f = Path(__file__).with_name("schema.sql")
+    sql = f.read_text(encoding="utf-8") if f.exists() else SCHEMA_SQL
     conn = db()
     try:
         with conn.cursor() as cur:
             cur.execute(sql)
+    except psycopg2.Error as e:
+        raise HTTPException(503, f"Could not create the portal tables: {str(e).strip().splitlines()[0]}")
     finally:
         conn.close()
+
+
+SCHEMA_SQL = """-- RSA Public Data Portal - visitor accounts and usage statistics.
+-- Safe to run more than once. Works on PostgreSQL 10+ (cPanel) and 18 (your PC).
+
+CREATE TABLE IF NOT EXISTS public_users (
+    id               TEXT PRIMARY KEY,                 -- random id, generated by the API
+    first_name       TEXT        NOT NULL,
+    last_name        TEXT        NOT NULL,
+    email            TEXT        NOT NULL,
+    phone            TEXT        NOT NULL,
+    organisation     TEXT,
+    password_hash    TEXT        NOT NULL,             -- scrypt hash: never the password itself
+    status           TEXT        NOT NULL DEFAULT 'active',   -- active | disabled
+    session_version  INTEGER     NOT NULL DEFAULT 0,   -- bump to sign a user out everywhere
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_login_at    TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS public_users_email_key ON public_users (lower(email));
+
+-- One row per visitor per dataset per day = an honest "views" count.
+CREATE TABLE IF NOT EXISTS dataset_views (
+    fqn      TEXT NOT NULL,
+    day      DATE NOT NULL DEFAULT CURRENT_DATE,
+    visitor  TEXT NOT NULL,                            -- hashed, not an IP address
+    PRIMARY KEY (fqn, day, visitor)
+);
+CREATE INDEX IF NOT EXISTS dataset_views_fqn ON dataset_views (fqn);
+
+CREATE TABLE IF NOT EXISTS dataset_shares (
+    id        BIGSERIAL PRIMARY KEY,
+    fqn       TEXT NOT NULL,
+    platform  TEXT NOT NULL,                           -- linkedin | x | facebook | whatsapp | email | copy
+    at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS dataset_shares_fqn ON dataset_shares (fqn);
+"""
 
 
 # ================================================================== passwords + tokens
@@ -203,8 +307,13 @@ def _plain(text):
 
 
 def _om(path, params=None):
-    r = requests.get(f"{OM}/{path.lstrip('/')}", params=params, timeout=40,
-                     headers={"Authorization": f"Bearer {OM_TOKEN}"})
+    try:
+        r = requests.get(f"{OM}/{path.lstrip('/')}", params=params, timeout=40,
+                         headers={"Authorization": f"Bearer {OM_TOKEN}"})
+    except requests.RequestException:
+        raise HTTPException(502, "The data catalogue is not reachable right now. Please try again shortly.")
+    if r.status_code in (401, 403):
+        raise HTTPException(502, "The data catalogue refused the portal's token (check OM_TOKEN).")
     if r.status_code == 404:
         raise HTTPException(404, "Not found in the catalogue.")
     r.raise_for_status()
@@ -226,13 +335,17 @@ def _shape(t):
         "title": t.get("displayName") or t["name"],
         "description": _plain(t.get("description")),
         "theme": _theme(tags),
-        "tags": [x for x in tags if not x.startswith(("Tier.", "Theme."))],
+        # Whole-dataset data type from the "DataType" classification in Collate,
+        # e.g. DataType.Point / Line / Polygon / Raster / Table. None if not tagged.
+        "dataType": next((x.split(".", 1)[1] for x in tags if x.startswith("DataType.")), None),
+        "tags": [x for x in tags if not x.startswith(("Tier.", "Theme.", "DataType."))],
         "tier": next((x.split(".", 1)[1] for x in tags if x.startswith("Tier.")), None),
         "owners": [o.get("displayName") or o.get("name") for o in t.get("owners") or []],
         "source": service.get("displayName") or service.get("name"),
         "columns": len(t.get("columns") or []),
         "updatedAt": t.get("updatedAt"),
         "restricted": any(x.startswith("Tier.Tier1") or x.endswith(".Sensitive") for x in tags),
+        "arcgis": (service.get("name") or "").lower().startswith("arcgis"),
         "_tags": tags,
     }
 
@@ -241,6 +354,19 @@ def catalogue():
     with _cache_lock:
         if time.time() - _cache["at"] < CACHE_SECONDS and _cache["rows"]:
             return _cache["rows"]
+    try:
+        rows = _load_catalogue()
+    except HTTPException:
+        with _cache_lock:
+            if _cache["rows"]:                    # Collate down: keep serving the last good copy
+                return _cache["rows"]
+        raise
+    with _cache_lock:
+        _cache.update(at=time.time(), rows=rows)
+    return rows
+
+
+def _load_catalogue():
     rows = []
     for schema in PUBLIC_SCHEMAS:
         after = None
@@ -256,8 +382,6 @@ def catalogue():
             after = page.get("paging", {}).get("after")
             if not after:
                 break
-    with _cache_lock:
-        _cache.update(at=time.time(), rows=rows)
     return rows
 
 
@@ -274,9 +398,22 @@ def _access_stats():
     """Downloads and API calls, counted by access_api for every token use."""
     f = Path(os.path.expanduser(os.environ.get("ACCESS_STATS", str(access.STORE.with_name("access_stats.json")))))
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
+        stats = json.loads(f.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
-        return {}
+        stats = {}
+    # calls made before the totals file existed are only in the log: count those too
+    try:
+        logged = {}
+        for e in access.load().get("log", []):
+            m = re.match(r"^/data/(.+?)(/preview|/download\.csv)?$", e.get("path") or "")
+            if m:
+                logged[m.group(1)] = logged.get(m.group(1), 0) + 1
+        for fqn, n in logged.items():
+            s = stats.setdefault(fqn, {"calls": 0})
+            s["calls"] = max(s.get("calls", 0), n)
+    except Exception:
+        pass
+    return stats
 
 
 def _counts(table, fqn=None):
@@ -288,6 +425,13 @@ def _counts(table, fqn=None):
         return 0 if fqn else {}
 
 
+def _layer_file(fqn):
+    """The layer file export_layers.py made for the internal map, if any."""
+    d = Path(os.path.expanduser(os.environ.get("MAP_DATA_DIR", "~/geohub_data/layers")))
+    f = d / f"{fqn.split('.')[-1]}.geojson.gz"
+    return f if f.exists() else None
+
+
 def _with_stats(rows):
     views, shares, acc = _counts("dataset_views"), _counts("dataset_shares"), _access_stats()
     out = []
@@ -295,7 +439,10 @@ def _with_stats(rows):
         a = acc.get(r["fqn"], {})
         out.append({**{k: v for k, v in r.items() if k != "_tags"},
                     "views": views.get(r["fqn"], 0), "shares": shares.get(r["fqn"], 0),
-                    "downloads": a.get("calls", 0)})
+                    "downloads": a.get("calls", 0),
+                    # same sources as GET /datasets/{fqn}/map: ArcGIS item, exported layer file, PostGIS
+                    "hasMap": not r["restricted"] and (r.get("arcgis") or _layer_file(r["fqn"]) is not None
+                                                        or os.environ.get("PG_ENABLED", "1") != "0")})
     return out
 
 
@@ -315,7 +462,7 @@ def stats():
     rows = _with_stats(catalogue())
     try:
         users = query("SELECT count(*) AS n FROM public_users", one=True)["n"]
-    except HTTPException:
+    except Exception:
         users = None
     return {"datasets": len(rows), "themes": len({r["theme"] for r in rows}),
             "downloads": sum(r["downloads"] for r in rows), "views": sum(r["views"] for r in rows),
@@ -346,24 +493,107 @@ def dataset(fqn: str):
     detail["descriptionHtml"] = t.get("description") or ""
     detail["provider"] = (t.get("extension") or {}).get("provider")
     detail["arcgis"] = bool((t.get("extension") or {}).get("agolItemId"))
+    detail["format"] = access.builtin_format(t)     # file type inside the download ZIP
     return detail
 
 
 @app.get("/datasets/{fqn}/sample")
 def sample(fqn: str):
+    """Rows for the Preview tab, read from the dataset itself, with every attribute column.
+
+    A big dataset (more than 30 rows) shows its first 10 rows; a smaller one its first 5
+    (or all of them when it has fewer). The rows and the row count come from the data
+    (PostGIS, exported layer or ArcGIS, through access_api as the downloads do). If the data
+    cannot be read, the catalogue's stored sample (OpenMetadata sampleData) is used instead,
+    with the profiler's row count when there is one. Geometry columns are left out of the
+    table (they are on the Visualize tab)."""
     row = find(fqn)
     if row["restricted"]:
         raise HTTPException(403, "Sample rows are not shown for restricted datasets.")
-    t = _om(f"tables/name/{requests.utils.quote(row['fqn'], safe='')}", {"fields": "sampleData"})
+    path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
+    try:
+        t = _om(path, {"fields": "columns,sampleData,profile"})
+    except Exception:                                     # noqa: BLE001 - older servers: no profile field
+        t = _om(path, {"fields": "columns,sampleData"})
+    attrs = [c["name"] for c in t.get("columns") or []
+             if (c.get("dataType") or "").upper() not in PREVIEW_GEOM_TYPES and c["name"].lower() not in PREVIEW_GEOM_NAMES]
+
+    def rows_for(total):
+        return PREVIEW_ROWS_BIG if (total or 0) > PREVIEW_BIG_ROWS else PREVIEW_ROWS_SMALL
+
+    def pack(cols, rows, source, total):
+        want = rows_for(total)
+        keep = [i for i, c in enumerate(cols) if str(c).lower() not in PREVIEW_GEOM_NAMES]
+        names = [cols[i] for i in keep]
+        order = ([c for c in attrs if c in names] + [c for c in names if c not in attrs]) if attrs else names
+        idx = [keep[names.index(c)] for c in order]
+        out = [[_cell(r[i]) if i < len(r) else None for i in idx] for r in rows[:want]]
+        return {"columns": order or attrs, "rows": out, "rowsShown": len(out), "rowsWanted": want,
+                "totalRows": total, "big": (total or 0) > PREVIEW_BIG_ROWS,
+                "totalColumns": max(len(attrs), len(order)),
+                "hiddenColumns": [c for c in attrs if c not in order] if order else [], "source": source}
+
+    try:                                                  # the data itself, with its row count
+        cols, rows, total = access.fetch(row["fqn"], PREVIEW_ROWS_BIG, 0)
+        if rows or total == 0:
+            return pack(cols, rows, "dataset", total)
+    except Exception:                                     # noqa: BLE001 - preview must not break the page
+        pass
     sd = t.get("sampleData") or {}
-    return {"columns": sd.get("columns") or [], "rows": (sd.get("rows") or [])[:10]}
+    stored_rows = sd.get("rows") or []
+    count = (t.get("profile") or {}).get("rowCount")
+    total = int(count) if count is not None else (len(stored_rows) or None)
+    if stored_rows:
+        return pack(sd.get("columns") or [], stored_rows, "catalogue sample", total)
+    return {"columns": attrs, "rows": [], "rowsShown": 0, "rowsWanted": rows_for(total), "totalRows": total,
+            "big": False, "totalColumns": len(attrs), "hiddenColumns": [], "source": None}
+
+
+PREVIEW_BIG_ROWS = int(os.environ.get("PUBLIC_PREVIEW_BIG_ROWS", "30"))     # more rows than this = big
+PREVIEW_ROWS_BIG = int(os.environ.get("PUBLIC_PREVIEW_ROWS_BIG", "10"))
+PREVIEW_ROWS_SMALL = int(os.environ.get("PUBLIC_PREVIEW_ROWS_SMALL", "5"))
+PREVIEW_GEOM_TYPES = {"GEOMETRY", "GEOGRAPHY", "POINT", "MULTIPOINT", "LINESTRING", "MULTILINESTRING",
+                      "POLYGON", "MULTIPOLYGON"}
+PREVIEW_GEOM_NAMES = {"geom", "geometry", "the_geom", "shape", "wkb_geometry", "geog"}
+
+
+def _cell(v):
+    """JSON-safe preview value: numbers, text and booleans as they are, the rest as text."""
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return f"<{len(bytes(v))} bytes>"
+    return str(v)
+
+
+MAP_LIMIT = int(os.environ.get("PUBLIC_MAP_LIMIT", "5000"))
+MAP_FIELDS = int(os.environ.get("PUBLIC_MAP_FIELDS", "6"))
+NON_ATTRIBUTE_TYPES = {"GEOMETRY", "GEOGRAPHY", "POINT", "POLYGON", "LINESTRING", "MULTIPOLYGON"}
+
+
+@app.get("/datasets/{fqn}/map")
+def map_layer(fqn: str, limit: int = MAP_LIMIT):
+    """Features for the "Visualize" sub-tab: geometry in EPSG:4326 (rounded to ~1 m) plus a few
+    columns for pop-ups. Enough to see the data; the complete table is the signed-in download."""
+    row = find(fqn)
+    if row["restricted"]:
+        raise HTTPException(403, "The map is not shown for restricted datasets.")
+    table = access.om_table(row["fqn"])
+    fields = [c["name"] for c in table.get("columns") or []
+              if (c.get("dataType") or "").upper() not in NON_ATTRIBUTE_TYPES
+              and c["name"].lower() not in access.GEOM_NAMES][:MAP_FIELDS]
+    feats, total = access.read_geojson(table, max(1, min(limit, MAP_LIMIT)), round_to=5, fields=fields)
+    return {"type": "FeatureCollection", "features": feats, "fields": fields,
+            "total": total, "truncated": total > len(feats)}
 
 
 @app.post("/datasets/{fqn}/view")
 def view(fqn: str, payload: dict = Body(default={}), x_forwarded_for: str = Header(default="")):
     row = find(fqn)
-    visitor = hashlib.sha256((str(payload.get("visitor") or "") + "|" + (x_forwarded_for or "")).encode()
-                             ).hexdigest()[:24]
+    # every visit counts (or one per visitor per PUBLIC_VIEW_WINDOW seconds, if set)
+    bucket = int(time.time() // VIEW_WINDOW) if VIEW_WINDOW > 0 else secrets.token_hex(8)
+    visitor = hashlib.sha256((str(payload.get("visitor") or "") + "|" + (x_forwarded_for or "") +
+                              f"|{bucket}").encode()).hexdigest()[:24]
     try:
         query("INSERT INTO dataset_views (fqn, visitor) VALUES (%s, %s) ON CONFLICT DO NOTHING",
               (row["fqn"], visitor))
@@ -479,10 +709,72 @@ def request_access(payload: dict = Body(...), authorization: str = Header(defaul
         "owners": row["owners"], "status": "pending", "requested": time.strftime("%Y-%m-%d %H:%M"),
         "token": None, "expires": None, "source": "public", "publicUserId": u["id"],
     }
+    auto = AUTO_APPROVE and not entry["restricted"]
+    if auto:                                     # public portal: approved at once, still revocable
+        entry.update(status="approved", token=secrets.token_urlsafe(24), autoApproved=True,
+                     approvedBy="Automatic (public portal)", approved=time.strftime("%Y-%m-%d %H:%M"),
+                     expires=time.time() + ACCESS_DAYS * 86400 if ACCESS_DAYS else None)
     db_["requests"].insert(0, entry)
     access.save(db_)
-    emailed = mailer.request_received(entry) if mailer else None
-    return {"id": entry["id"], "status": "pending", "restricted": entry["restricted"], "emailed": emailed}
+    if mailer:
+        emailed = mailer.approved(entry, ACCESS_DAYS, automatic=True) if auto else mailer.request_received(entry)
+    else:
+        emailed = None
+    return {"id": entry["id"], "status": entry["status"], "restricted": entry["restricted"],
+            "token": entry["token"], "expires": entry["expires"], "emailed": emailed}
+
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+MAX_DATASETS_PER_REQUEST = 10
+
+
+@app.post("/data-requests")
+def data_request(payload: dict = Body(...), authorization: str = Header(default="")):
+    """One request = one entry in the Data access queue. The visitor describes the data in
+    words; the admin chooses which catalogued dataset(s) to send when approving."""
+    u = current_user(authorization)
+    f = {k: (payload.get(k) or "").strip() for k in
+         ("firstName", "lastName", "email", "phone", "institution", "institutionEmail", "dataRequested", "reason")}
+    for k, label in (("firstName", "First name"), ("lastName", "Last name"), ("email", "Email"),
+                     ("phone", "Phone"), ("institution", "Institution name"),
+                     ("institutionEmail", "Institution email"), ("dataRequested", "What data you are asking for"),
+                     ("reason", "Description")):
+        if not f[k]:
+            raise HTTPException(400, f"{label} is required.")
+    if not EMAIL_RE.match(f["email"]) or not EMAIL_RE.match(f["institutionEmail"]):
+        raise HTTPException(400, "Enter valid email addresses.")
+    if not re.fullmatch(r"\+?\d{9,15}", re.sub(r"[\s-]", "", f["phone"])):
+        raise HTTPException(400, "Enter a valid phone number, e.g. +250 788 123 456.")
+    if len(f["reason"]) < 20:
+        raise HTTPException(400, "Describe in a few sentences why you need the data (at least 20 characters).")
+    # Optional: the dataset page the visitor came from (the admin can change it when approving).
+    fqns = [find(x)["fqn"] for x in (payload.get("datasets") or [])[:MAX_DATASETS_PER_REQUEST]]
+    rows = [find(x) for x in fqns]
+    portal = (os.environ.get("PUBLIC_PORTAL_URL") or payload.get("portalUrl") or "").rstrip("/")
+
+    ref = secrets.token_hex(4).upper()
+    entry = {
+        "id": secrets.token_hex(6), "group": ref, "kind": "package", "source": "public",
+        "dataRequested": f["dataRequested"][:1000],
+        "datasets": fqns, "dataset": fqns[0] if fqns else "",
+        "datasetTitle": ", ".join(r["title"] for r in rows) or f["dataRequested"][:120],
+        "portalUrl": portal,
+        "name": f'{f["firstName"]} {f["lastName"]}', "firstName": f["firstName"], "lastName": f["lastName"],
+        "email": u["email"],                        # the signed-in account; the link goes only there
+        "contactEmail": f["email"], "phone": f["phone"],
+        "organisation": f["institution"][:200], "institutionEmail": f["institutionEmail"],
+        "usageType": "DATA_REQUEST", "purposes": [],
+        "note": f"What data: {f['dataRequested'][:1000]}\n\nReason: {f['reason'][:2000]}",
+        "reason": f["reason"][:2000],
+        "restricted": any(r["restricted"] for r in rows), "owners": sorted({o for r in rows for o in r["owners"]}),
+        "status": "pending", "requested": time.strftime("%Y-%m-%d %H:%M"), "token": None, "expires": None,
+        "publicUserId": u["id"],
+    }
+    db_ = access.load()
+    db_["requests"].insert(0, entry)
+    access.save(db_)
+    emailed = mailer.package_requested([entry]) if mailer else None
+    return {"reference": ref, "status": "pending", "dataRequested": entry["dataRequested"], "emailed": emailed}
 
 
 @app.get("/me/access")
@@ -494,16 +786,27 @@ def my_access(authorization: str = Header(default="")):
         if (r.get("email") or "").lower() != u["email"].lower():
             continue
         expired = r.get("status") == "approved" and r.get("expires") and r["expires"] < now
+        live = r.get("status") == "approved" and not expired and r.get("token")
+        package = r.get("kind") == "package"
         rows.append({"id": r["id"], "dataset": r["dataset"], "datasetTitle": r.get("datasetTitle"),
+                     "dataRequested": r.get("dataRequested"),
+                     "kind": "package" if package else "api", "reference": r.get("group"),
                      "status": "expired" if expired else r["status"], "requested": r.get("requested"),
                      "approved": r.get("approved"), "expires": r.get("expires"),
-                     "token": r.get("token") if r.get("status") == "approved" and not expired else None})
+                     "token": r.get("token") if live and not package else None,
+                     "downloadUrl": (f'{os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}/package/{r["token"]}'
+                                     if live and package else None)})
     return {"requests": rows, "publicUrl": os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}
 
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "init-db":
-        init_db()
+        target = re.sub(r"password=\S+", "password=***", os.environ.get("PUBLIC_DB_URL", "(PUBLIC_DB_URL not set)"))
+        print(f"public_api.py {__file__}\nDatabase: {target}")
+        try:
+            init_db()
+        except HTTPException as e:
+            sys.exit(f"FAILED: {e.detail}")
         print("Tables ready: public_users, dataset_views, dataset_shares")
     else:
         import uvicorn

@@ -43,17 +43,17 @@ a forgotten password can only be replaced.
    _pub, _pub_err = _load("public_api")                         # after the _map line
    "/geohub/public": _bridge(_pub, _pub_err, "public portal"),  # in the mounts dict
    ```
-4. cPanel Terminal:
+4. cPanel Terminal. Do **not** `source` the env file: values with spaces (like
+   PUBLIC_DB_URL) break in bash. public_api.py reads `~/.geohub.env` by itself.
    ```bash
+   sed -i 's/\r$//' ~/.geohub.env        # remove Windows line endings (once)
    source ~/virtualenv/parking.wheelsgaming.com/3.10/bin/activate
    cd ~/parking.wheelsgaming.com
-   set -a; . ~/.geohub.env; set +a
-   python public_api.py init-db
-   python -c "import public_api; print('public portal loads OK')"
+   python public_api.py init-db            # -> Tables ready: public_users, dataset_views, dataset_shares
    pkill -f lswsgi; touch ~/parking.wheelsgaming.com/tmp/restart.txt
-   curl -s https://parking.wheelsgaming.com/geohub/public/health
+   curl -s https://parking.wheelsgaming.com/geohub/public/stats
    ```
-   Expect `{"ok":true,"database":"connected",…}`.
+   Expect `{"datasets":95,…}`. (The API also creates missing tables by itself on first use.)
 
 ## 3. Importing gisdb_2024_3_6.sql into PostgreSQL 18 (optional)
 
@@ -89,17 +89,44 @@ Import into PostgreSQL 18 only if you want a native copy, e.g. to stop using Doc
 6. To use it instead of Docker, change `PG_PORT=5432` and `PG_DB=gisdb_local` in
    `D:\dbinfra\collate\.env`, and re-create the read-only roles (`profiler_ro`, `chatbot_ro`) there.
 
-## 4. Keeping PostgreSQL and the catalogue in step
+## 4. Bringing the catalogue into PostgreSQL
 
-Cataloguing in Collate (descriptions, tags, owners) does **not** change PostgreSQL by itself.
-`ingest_gisdb.py` copies Postgres -> Collate; `sync_catalogue_to_postgres.py` copies
-Collate -> Postgres, as table and column COMMENTs:
+Cataloguing in Collate (descriptions, display names, tags, owners, glossary terms) does
+**not** change PostgreSQL by itself: `ingest_gisdb.py` copies Postgres -> Collate, and
+`sync_catalogue_to_postgres.py` copies Collate -> Postgres. It writes:
 
+| Where | What |
+|---|---|
+| `COMMENT ON TABLE / COLUMN` | descriptions - shown by pgAdmin, QGIS, DBeaver, `\d+` |
+| `catalogue.datasets` | display name, description, theme, tier, tags, glossary terms, owners, Collate link, last change |
+| `catalogue.columns` | each column's type, description, tags, glossary terms |
+
+**Run it** (the database Collate catalogued is the Docker PostGIS on port 5434):
 ```bat
 cd D:\dbinfra\collate
-copy <rsa_public_portal>\db\sync_catalogue_to_postgres.py .
+copy D:\dbinfra\rsa_public_portal\db\sync_catalogue_to_postgres.py .
+set PG_USER=postgres
+set PG_PASSWORD=<the Docker postgres password>
 python sync_catalogue_to_postgres.py            REM dry run: lists what would change
-python sync_catalogue_to_postgres.py --apply    REM writes the comments
+python sync_catalogue_to_postgres.py --apply    REM writes comments + catalogue.* tables
 ```
-It uses the same `.env` (COLLATE_HOST, COLLATE_TOKEN, PG_*); use a role that owns the
-tables (e.g. `postgres`), not the read-only ones. Run it after a cataloguing session.
+Use `postgres` (it owns the tables); the read-only roles (`profiler_ro`, `chatbot_ro`) cannot write
+comments. Running it again only changes what changed in Collate since the last run.
+
+**Check in pgAdmin** (gisdb › Query Tool):
+```sql
+SELECT table_name, display_name, theme, owners, tags FROM catalogue.datasets ORDER BY 1;
+SELECT column_name, data_type, description FROM catalogue.columns WHERE table_name = 'power_lv_rw';
+```
+Let the read-only roles see it too:
+```sql
+GRANT USAGE ON SCHEMA catalogue TO profiler_ro, chatbot_ro;
+GRANT SELECT ON ALL TABLES IN SCHEMA catalogue TO profiler_ro, chatbot_ro;
+```
+
+**Keep it in step automatically** (every night at 02:00):
+```bat
+schtasks /Create /SC DAILY /ST 02:00 /TN "GeoHub catalogue sync" ^
+  /TR "cmd /c cd /d D:\dbinfra\collate && set PG_USER=postgres&& set PG_PASSWORD=YOUR_PW&& python sync_catalogue_to_postgres.py --apply >> sync_log.txt 2>&1"
+```
+Edit in Collate (or the GeoHub portal), never in `catalogue.*`: the next sync overwrites it.
