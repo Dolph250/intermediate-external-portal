@@ -119,7 +119,7 @@ def request_received(r):
     return res
 
 
-def approved(r, days):
+def approved(r, days, automatic=False):
     c = _cfg()
     ds = r.get("datasetTitle") or r.get("dataset")
     fqn, tok = r["dataset"], r["token"]
@@ -128,15 +128,20 @@ def approved(r, days):
     csv = f"{c['public']}/data/{fqn}/download.csv?token={tok}"
     py = (f"import requests\nrows = requests.get(\"{c['public']}/data/{fqn}\",\n"
           f"    params={{\"token\": \"{tok}\", \"limit\": 1000}}).json()")
-    text = (f"Hello {r['name']},\n\nYour request for \"{ds}\" was approved.\n\n"
+    how = "approved automatically" if automatic else "approved"
+    text = (f"Hello {r['name']},\n\nYour request for \"{ds}\" was {how}.\n\n"
             f"Access token: {tok}\nValid until: {expires}\n\n"
             f"Rows as JSON:  {rows}\nWhole table as CSV:  {csv}\n\nIn Python:\n{py}\n\n"
             "Keep the token private: anyone holding it can read this dataset, and every "
             "download is logged against it.\n")
-    return send(r["email"], f"GeoHub: access approved for {ds}", text, _wrap(
-        "Your access was approved",
+    subject = (f"RSA Geospatial Data Portal: access granted for {ds}" if automatic
+               else f"GeoHub: access approved for {ds}")
+    note = (" automatically. RSA reviews access regularly and may revoke a token that is misused"
+            if automatic else "")
+    return send(r["email"], subject, text, _wrap(
+        "Your access is ready" if automatic else "Your access was approved",
         f"<p>Hello {html.escape(r['name'])},</p><p>Your request for <b>{html.escape(ds)}</b> "
-        f"was approved.</p><p style=\"background:#EAF6FB;border-left:3px solid #009DD7;"
+        f"was approved{note}.</p><p style=\"background:#EAF6FB;border-left:3px solid #009DD7;"
         f"padding:10px 12px\">Access token<br><code style=\"font-size:14px\">{tok}</code><br>"
         f"<span style=\"color:#55636F\">Valid until {expires}</span></p>"
         f"<p><a href=\"{html.escape(rows)}\">Rows as JSON</a> &nbsp;·&nbsp; "
