@@ -15,11 +15,17 @@ summary · typical uses · units / sharing / data contact · metadata summary ·
    - check each amber value; correct it if needed and **delete `[confirm]`**;
    - fill what you know (data contact, temporal start/end, spatial resolution);
    - blank cells are simply not shown. Values still marked `[confirm]` are **never published**.
-2. **Export** the schema from Collate: gisdb › public › ⋯ › Export → `databaseSchema.csv`.
-3. **Build**: `python enrich_catalogue.py build --export databaseSchema.csv`
-   → `databaseSchema_enriched.csv` (only the 33 table descriptions differ from your export)
-   and `descriptions_preview.html` to read them all first.
-4. **Import** in Collate: gisdb › public › ⋯ › Import → upload the enriched CSV → check the preview → Update.
+2. **Export** the schema from Collate (gisdb › public › ⋯ › Export → `databaseSchema.csv`) and preview:
+   `python enrich_catalogue.py build --export databaseSchema.csv` → read `descriptions_preview.html`.
+3. **Update Collate through the API (recommended):**
+   `python enrich_catalogue.py push` (dry run, lists the tables that would change), then
+   `python enrich_catalogue.py push --apply`.
+   This changes **only the description** of each table (needs `COLLATE_HOST` / `COLLATE_TOKEN` in `.env`).
+
+> **Avoid the CSV import for this.** Importing `databaseSchema_enriched.csv` (⋯ › Import) re-saves every
+> table and its columns, and Collate then drops the stored **sample rows and profile** (row counts,
+> column statistics). If you already imported: rerun the profiler, which writes them back -
+> `cd D:\dbinfra\collate` then `python profile_gisdb.py`.
 
 ## Optional: the profile's custom properties
 `python enrich_catalogue.py create-properties --apply` creates dataProvider, featureType, adminLevel,
