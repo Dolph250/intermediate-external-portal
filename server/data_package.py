@@ -1,8 +1,9 @@
 """
 data_package.py - builds the file a requester downloads once a data request is approved.
 
-    table without geometry  ->  <name>.xlsx   sheet "Data"  + sheet "Metadata"
-    layer with geometry     ->  <name>.zip    <name>.geojson
+    every dataset           ->  <name>.zip    metadata.json + README.txt (with the API token)
+    table without geometry  ->    + <name>.xlsx   sheet "Data"  + sheet "Metadata"
+    layer with geometry     ->    + <name>.geojson
                                               <name>.shp/.shx/.dbf/.prj/.cpg  (one set per geometry kind)
                                               metadata.json
                                               README.txt
@@ -19,6 +20,7 @@ import gzip
 import html
 import io
 import json
+import sys
 import os
 import re
 import time
@@ -69,38 +71,73 @@ def read_dataset(table):
         return _read_agol(A, item)
     if os.environ.get("PG_ENABLED", "1") == "0":
         return _read_export(A, table["name"])
-    return _read_postgis(A, table["name"])
+    fqn = table.get("fullyQualifiedName")
+    if not A.is_postgres(fqn):
+        raise PackageError(A.where_text(fqn, A.schema_of(fqn), table["name"]))
+    return _read_postgis(A, table["name"], A.schema_of(table.get("fullyQualifiedName")),
+                         table.get("fullyQualifiedName"))
 
 
-def _read_postgis(A, name):
-    import psycopg2
-    if not A.PG["password"]:
+def _read_postgis(A, name, schema="public", fqn=None):
+    if not A.pg_target(fqn)["password"]:
         raise PackageError("PG_PASSWORD is not set on the data service.")
-    conn = psycopg2.connect(**A.PG)
     try:
-        conn.set_session(readonly=True, autocommit=True)
-        with conn.cursor() as cur:
-            cur.execute("SET statement_timeout = 120000")
-            cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
-                           WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position""", (name,))
-            info = cur.fetchall()
-            if not info:
-                raise PackageError(f"{name} is not readable by the data service.")
-            cols = [c for c, t in info if t not in ("geometry", "geography")]
-            geom = next((c for c, t in info if t in ("geometry", "geography")), None)
-            select = [f'"{c}"' for c in cols]
-            if geom:
-                g = f'"{geom}"::geometry'
-                select.append(f"ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
-                              f"ELSE ST_Transform({g}, 4326) END, 7)")
-            cur.execute(f'SELECT {", ".join(select)} FROM public."{name}" LIMIT %s', (MAX_ROWS,))
+        conn = A.pg_connect(fqn)      # psycopg2, or pg8000 where Windows blocks psycopg2's DLL
+    except Exception as e:
+        pg = A.pg_target(fqn)
+        raise PackageError(f'could not connect to database "{pg["dbname"]}" on {pg["host"]}:{pg["port"]} as '
+                           f'{pg["user"]}: {type(e).__name__}: {getattr(e, "detail", e)}')
+    try:
+        cur = conn.cursor()
+        cur.execute("SET statement_timeout = 120000")
+        cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
+                       WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position""", (schema, name))
+        info = cur.fetchall()
+        if not info:                  # missing, or this login may not read it
+            raise PackageError(A.diagnose(conn, fqn, schema, name))
+        cols = [c for c, t in info if t not in ("geometry", "geography")]
+        geom = next((c for c, t in info if t in ("geometry", "geography")), None)
+        select = ", ".join(f'"{c}"' for c in cols) or "NULL"
+        src = f'FROM "{schema}"."{name}" LIMIT %s'
+        out = None
+        if geom:
+            g = f'"{geom}"::geometry'
+            # 1) as WGS 84; 2) as stored (unknown or odd projection); 3) attributes only
+            for expr in (f"ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
+                         f"ELSE ST_Transform({g}, 4326) END, 7)", f"ST_AsGeoJSON({g}, 7)"):
+                try:
+                    cur.execute(f"SELECT {select}, {expr} {src}", (MAX_ROWS,))
+                    out = cur.fetchall()
+                    break
+                except Exception as e:
+                    print(f"[package] {schema}.{name}: geometry read failed ({type(e).__name__}: {e}); "
+                          "trying another way", file=sys.stderr)
+            if out is None:
+                geom = None
+        if out is None:
+            cur.execute(f"SELECT {select} {src}", (MAX_ROWS,))
             out = cur.fetchall()
+    except PackageError:
+        raise
+    except Exception as e:
+        raise PackageError(f"reading {schema}.{name} failed: {type(e).__name__}: {e}")
     finally:
         conn.close()
     if geom:
         return {"columns": cols, "rows": [[_plain(v) for v in r[:-1]] for r in out],
-                "geometries": [json.loads(r[-1]) if r[-1] else None for r in out]}
+                "geometries": [_geo(r[-1]) for r in out]}
     return {"columns": cols, "rows": [[_plain(v) for v in r] for r in out], "geometries": None}
+
+
+def _geo(v):
+    if not v:
+        return None
+    if isinstance(v, dict):
+        return v
+    try:
+        return json.loads(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def _read_export(A, name):
@@ -328,44 +365,135 @@ def _write_shapefile(zf, base, columns, rows, geoms):
     return written
 
 
-def build_zip(data, meta):
+def _api_lines(meta, request):
+    """README section: how to read the same data from code with the request's token."""
+    if not request or not request.get("token"):
+        return []
+    api = os.environ.get("ACCESS_PUBLIC_URL", "http://localhost:8030").rstrip("/")
+    fqn = meta.get("identifier")
+    tok = request["token"]
+    until = (_dt.datetime.fromtimestamp(request["expires"]).strftime("%d %B %Y")
+             if request.get("expires") else "further notice")
+    return [
+        "",
+        "API ACCESS",
+        "----------",
+        f"Your access token (valid until {until}; keep it private, every call is logged):",
+        f"  {tok}",
+        "",
+        "Rows as JSON (page by page):",
+        f"  {api}/data/{fqn}?token={tok}&page=1&limit=100",
+        "Whole table as CSV:",
+        f"  {api}/data/{fqn}/download.csv?token={tok}",
+        "",
+        "In Python:",
+        "  import requests, pandas as pd",
+        f"  r = requests.get(\"{api}/data/{fqn}\",",
+        f"                   params={{\"token\": \"{tok}\", \"page\": 1, \"limit\": 1000}})",
+        "  df = pd.DataFrame(r.json()[\"data\"])",
+        "",
+        "The token stops working if the Rwanda Space Agency revokes this access or when it expires.",
+    ]
+
+
+def build_zip(data, meta, request=None):
+    """One zip per dataset: the data, metadata.json and README.txt (with API access).
+       table without geometry -> <name>.xlsx (Data + Metadata sheets)
+       map layer              -> <name>.geojson + shapefile/"""
     base = safe_name(meta.get("name") or "dataset")
     cols, rows, geoms = data["columns"], data["rows"], data["geometries"]
-    meta = dict(meta, coordinateSystem="EPSG:4326 (WGS 84)", featureCount=len(rows),
-                geometryTypes=sorted({g["type"] for g in geoms if g}))
-    fc = {"type": "FeatureCollection", "name": base,
-          "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
-          "features": [{"type": "Feature", "properties": dict(zip(cols, r)), "geometry": g}
-                       for r, g in zip(rows, geoms)]}
+    spatial = geoms is not None
+    if spatial:
+        meta = dict(meta, coordinateSystem="EPSG:4326 (WGS 84)", featureCount=len(rows),
+                    geometryTypes=sorted({g["type"] for g in geoms if g}))
+    else:
+        meta = dict(meta, rowCount=len(rows))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(f"{base}.geojson", json.dumps(fc, ensure_ascii=False, default=str))
-        shp_note = _write_shapefile(zf, base, cols, rows, geoms)
+        if spatial:
+            fc = {"type": "FeatureCollection", "name": base,
+                  "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
+                  "features": [{"type": "Feature", "properties": dict(zip(cols, r)), "geometry": g}
+                               for r, g in zip(rows, geoms)]}
+            zf.writestr(f"{base}.geojson", json.dumps(fc, ensure_ascii=False, default=str))
+            try:
+                shp_note = _write_shapefile(zf, base, cols, rows, geoms)
+            except Exception as e:                # GeoJSON is still delivered
+                print(f"[package] {base}: shapefile skipped ({type(e).__name__}: {e})", file=sys.stderr)
+                shp_note = ["(not included this time: the layer could not be converted; use the GeoJSON)"]
+            files = [f"{base}.geojson      all {len(rows)} features with their attributes (WGS 84, EPSG:4326)",
+                     "shapefile/           the same features as an ESRI Shapefile:",
+                     *[f"                     {s}" for s in shp_note],
+                     "                     (Shapefile field names are cut to 10 characters; full names are in the GeoJSON)"]
+        else:
+            zf.writestr(f"{base}.xlsx", build_xlsx(data, meta))
+            files = [f"{base}.xlsx         {len(rows)} rows: sheet Data (the rows) and sheet Metadata"]
         zf.writestr("metadata.json", json.dumps(meta, indent=2, ensure_ascii=False, default=str))
-        zf.writestr("README.txt", "\n".join([
+        access = meta.get("access") or {}
+        zf.writestr("README.txt", "\r\n".join([
             f"{meta['title']}",
             f"{INSTITUTION} - {PORTAL}",
+            f"Reference {access.get('reference') or '-'} - granted to {access.get('grantedTo') or '-'}"
+            + (f" ({access['institution']})" if access.get("institution") else ""),
             "",
-            f"{base}.geojson      all {len(rows)} features with their attributes (WGS 84, EPSG:4326)",
-            "shapefile/           the same features as an ESRI Shapefile:",
-            *[f"                     {s}" for s in shp_note],
-            "                     (Shapefile field names are cut to 10 characters; full names are in the GeoJSON)",
+            "FILES",
+            "-----",
+            *files,
             "metadata.json        catalogue metadata: description, owners, columns, tags, citation",
+            "README.txt           this file",
+            *_api_lines(meta, request),
             "",
-            "How to cite:",
+            "HOW TO CITE",
+            "-----------",
             meta["citation"],
             "",
-            "Terms: cite the source; do not redistribute without permission from the Rwanda Space Agency.",
+            "TERMS",
+            "-----",
+            "Cite the source; do not redistribute without permission from the Rwanda Space Agency;",
+            "use the data only for the purpose stated in your request.",
         ]))
     return buf.getvalue()
 
 
+def build_unavailable(table, *, title, url, request=None, fqn=None):
+    """When the rows can't be read (source offline, layer not linked yet): a zip with the
+    metadata, the API token and a note, so the download never ends on an error page."""
+    meta = build_metadata(table or {"name": (fqn or "dataset").split(".")[-1], "fullyQualifiedName": fqn},
+                          title=title, url=url, request=request)
+    meta["dataIncluded"] = False
+    base = safe_name(meta.get("name") or "dataset")
+    access = meta.get("access") or {}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("metadata.json", json.dumps(meta, indent=2, ensure_ascii=False, default=str))
+        zf.writestr("README.txt", "\r\n".join([
+            f"{meta['title']}",
+            f"{INSTITUTION} - {PORTAL}",
+            f"Reference {access.get('reference') or '-'} - granted to {access.get('grantedTo') or '-'}",
+            "",
+            "DATA NOT INCLUDED YET",
+            "---------------------",
+            "The rows of this dataset could not be read from their source when this file was made.",
+            "The Rwanda Space Agency team has been told. Download it again later from the same link",
+            "(or from My data access on the portal); your access stays valid until the date below.",
+            "",
+            "FILES",
+            "-----",
+            "metadata.json        catalogue metadata: description, owners, columns, tags, citation",
+            "README.txt           this file",
+            *_api_lines(meta, request),
+            "",
+            "HOW TO CITE",
+            "-----------",
+            meta["citation"],
+        ]))
+    return f"{base}.zip", "application/zip", buf.getvalue()
+
+
 # ------------------------------------------------------------------ entry point
 def build(table, *, title, url, request=None):
-    """Returns (filename, media_type, bytes)."""
+    """Returns (filename, media_type, bytes): always a zip with the data, metadata.json and README.txt."""
     data = read_dataset(table)
     meta = build_metadata(table, title=title, url=url, request=request)
     base = safe_name(table.get("name") or "dataset")
-    if data["geometries"] is None:
-        return f"{base}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", build_xlsx(data, meta)
-    return f"{base}.zip", "application/zip", build_zip(data, meta)
+    return f"{base}.zip", "application/zip", build_zip(data, meta, request)

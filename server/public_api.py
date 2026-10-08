@@ -29,7 +29,9 @@ data steward approves the request in the internal GeoHub portal.
 Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_DB_URL         postgresql DSN, e.g. "dbname=rsa_public_portal user=postgres password=... host=localhost"
     OM_URL, OM_TOKEN      Collate (read-only use here)
-    PUBLIC_SCHEMAS        comma list of schemas to publish (default: rsa_gisdb.gisdb.public)
+    PUBLIC_SCHEMAS        comma list of schemas to publish (default: rsa_gisdb.gisdb.public; * = all)
+    ACCESS_DB / ACCESS_DB_URL  keep data requests in PostgreSQL (see access_api.py); set the
+                          same value for this API and access_api.py so both portals share them
     PUBLIC_EXCLUDE_TAGS   datasets with any of these tags are hidden (default: PII.Sensitive)
     PUBLIC_AUTH_SECRET    signing key for sign-in tokens (generated and saved if missing)
     PUBLIC_PORTAL_ORIGINS allowed browser origins (default *)
@@ -58,11 +60,7 @@ import requests
 from fastapi import Body, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-try:
-    import psycopg2
-    import psycopg2.extras
-except ImportError:  # pragma: no cover
-    psycopg2 = None
+import pgdb   # psycopg2, or pg8000 where Windows blocks psycopg2's DLL
 
 
 def _load_env_file():
@@ -95,8 +93,10 @@ except ImportError:
 
 OM = os.environ.get("OM_URL", "http://localhost:8585/api/v1").rstrip("/")
 OM_TOKEN = os.environ.get("OM_TOKEN", "")
+# Schemas to publish (service.database.schema, comma separated). Empty or "*" = every
+# table of every service in OpenMetadata.
 PUBLIC_SCHEMAS = [s.strip() for s in os.environ.get(
-    "PUBLIC_SCHEMAS", "rsa_gisdb.gisdb.public").split(",") if s.strip()]
+    "PUBLIC_SCHEMAS", "rsa_gisdb.gisdb.public").split(",") if s.strip() and s.strip() != "*"]
 EXCLUDE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.Sensitive").split(",") if t.strip()}
 DB_URL = os.environ.get("PUBLIC_DB_URL", "dbname=rsa_public_portal user=postgres host=localhost")
 DATA = Path(os.path.expanduser(os.environ.get("GEOHUB_DATA", "~/geohub_data")))
@@ -131,17 +131,13 @@ app.add_middleware(CORSMiddleware,
 
 # ================================================================== database
 def db():
-    if psycopg2 is None:
-        raise HTTPException(500, "psycopg2 is not installed on this server.")
-    if not os.environ.get("PUBLIC_DB_URL"):
-        raise HTTPException(503, "PUBLIC_DB_URL is not set (add it to ~/.geohub.env).")
     try:
-        conn = psycopg2.connect(DB_URL, connect_timeout=10)
+        return pgdb.connect(DB_URL, timeout=10)
+    except ImportError:
+        raise HTTPException(500, "No PostgreSQL driver could be loaded. Run: pip install pg8000")
     except Exception as e:
-        reason = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
-        raise HTTPException(503, f"The portal database is not reachable ({reason}).")
-    conn.autocommit = True
-    return conn
+        print(f"[db] cannot connect to PUBLIC_DB_URL: {type(e).__name__}: {e}", file=sys.stderr)
+        raise HTTPException(503, f"The portal database is not reachable ({type(e).__name__}).")
 
 
 _schema_ready = False
@@ -159,13 +155,14 @@ def query(sql, params=(), one=False):
     ensure_schema()
     conn = db()
     try:
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute(sql, params)
-            if cur.description is None:
-                return None
-            return cur.fetchone() if one else cur.fetchall()
-    except psycopg2.Error as e:
-        raise HTTPException(503, f"Portal database error: {str(e).strip().splitlines()[0]}")
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        if cur.description is None:
+            cur.close()
+            return None
+        out = pgdb.rows(cur)
+        cur.close()
+        return (out[0] if out else None) if one else out
     finally:
         conn.close()
 
@@ -175,10 +172,7 @@ def init_db():
     sql = f.read_text(encoding="utf-8") if f.exists() else SCHEMA_SQL
     conn = db()
     try:
-        with conn.cursor() as cur:
-            cur.execute(sql)
-    except psycopg2.Error as e:
-        raise HTTPException(503, f"Could not create the portal tables: {str(e).strip().splitlines()[0]}")
+        pgdb.run_script(conn, sql)
     finally:
         conn.close()
 
@@ -450,10 +444,12 @@ def catalogue():
 
 def _load_catalogue():
     rows = []
-    for schema in PUBLIC_SCHEMAS:
+    for schema in (PUBLIC_SCHEMAS or [None]):
         after = None
         while True:
-            params = {"databaseSchema": schema, "limit": 200, "fields": "owners,tags,columns"}
+            params = {"limit": 200, "fields": "owners,tags,columns"}
+            if schema:
+                params["databaseSchema"] = schema
             if after:
                 params["after"] = after
             page = _om("tables", params)
@@ -871,14 +867,21 @@ def my_access(authorization: str = Header(default="")):
         expired = r.get("status") == "approved" and r.get("expires") and r["expires"] < now
         live = r.get("status") == "approved" and not expired and r.get("token")
         package = r.get("kind") == "package"
+        base = os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")
+        fqns = (r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])) if package else []
+        titles = r.get("datasetTitles") or []
         rows.append({"id": r["id"], "dataset": r["dataset"], "datasetTitle": r.get("datasetTitle"),
                      "dataRequested": r.get("dataRequested"),
+                     "decisionReason": r.get("decisionReason") or r.get("declineReason"),
                      "kind": "package" if package else "api", "reference": r.get("group"),
                      "status": "expired" if expired else r["status"], "requested": r.get("requested"),
                      "approved": r.get("approved"), "expires": r.get("expires"),
-                     "token": r.get("token") if live and not package else None,
-                     "downloadUrl": (f'{os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}/package/{r["token"]}'
-                                     if live and package else None)})
+                     # The same token opens the downloads and the data API (/data/<dataset>).
+                     "token": r.get("token") if live else None,
+                     "downloadUrl": f'{base}/package/{r["token"]}' if live and package else None,
+                     "datasets": [{"fqn": f, "title": titles[i] if i < len(titles) else f.split(".")[-1],
+                                   "downloadUrl": f'{base}/package/{r["token"]}/{i + 1}'}
+                                  for i, f in enumerate(fqns)] if live else []})
     return {"requests": rows, "publicUrl": os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}
 
 
@@ -891,6 +894,12 @@ if __name__ == "__main__":
         except HTTPException as e:
             sys.exit(f"FAILED: {e.detail}")
         print("Tables ready: public_users, dataset_views, dataset_shares")
+        if access._store_cfg() is not None:
+            access.load()
+            print("Data request tables ready:", access.store_label())
     else:
         import uvicorn
+        if mailer:
+            print(mailer.check())
+            print("new-request alerts go to:", ", ".join(mailer.admin_emails()) or "(nobody: set GEOHUB_TEAM)")
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PUBLIC_PORT", "8040")))
