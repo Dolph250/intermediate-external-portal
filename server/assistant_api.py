@@ -545,7 +545,18 @@ def _chart(spec, cols, rows):
     if kind not in ("bar", "line", "pie"):
         kind = "line" if re.search(r"year|date|month|day|time", x, re.I) else "bar"
     xi = cols.index(x)
-    data = rows[:40 if kind != "line" else 400]
+    if kind == "pie":                                   # every group counts: top 7 + "Other"
+        yi = cols.index(ys[0])
+        ranked = sorted(rows, key=lambda r: _num(r[yi]) or 0, reverse=True)
+        labels = [str(r[xi]) for r in ranked[:7]]
+        values = [_num(r[yi]) for r in ranked[:7]]
+        rest = sum(_num(r[yi]) or 0 for r in ranked[7:])
+        if len(ranked) > 7:
+            labels.append(f"Other ({len(ranked) - 7})")
+            values.append(rest)
+        return {"kind": "pie", "labels": labels, "series": [{"name": ys[0], "values": values}],
+                "ylabel": spec.get("ylabel") or ys[0], "title": spec.get("title") or ""}
+    data = rows[:60 if kind != "line" else 400]
     series = [{"name": y, "values": [_num(r[cols.index(y)]) for r in data]} for y in ys[:4]]
     if not any(v is not None for s in series for v in s["values"]):
         return None
@@ -583,10 +594,14 @@ Reply with JSON only:
 SQL rules ({dialect}):
 - Use only these tables and columns. Double-quote identifiers that are not lower-case.
 - Prefer aggregates (COUNT, SUM, AVG) with GROUP BY and ORDER BY for "how many / per / total" questions.
+- NEVER put LIMIT on a grouped or aggregate query: return every group (Rwanda has 5 provinces, 30 districts,
+  416 sectors), even when a chart is asked for. Only lists of individual features get LIMIT 200.
+- Group place names robustly: GROUP BY TRIM(column) and skip NULL / empty names unless the user asks for them.
 - Place names: compare case-insensitively ({like}) on the province / district / sector / cell / village columns.
 - When listing features, return at most 200 rows and the most useful columns, not every column.
 {geo}
-- Charts: bar for categories, line for years or dates, pie for shares of a whole (at most 8 slices).
+- Charts: bar for categories, line for years or dates, pie for shares of a whole (small groups are merged
+  into "Other" automatically, so still return all groups).
 
 Tables:
 {schema}
@@ -622,14 +637,20 @@ def _messages(question, image, history, tables, others, eng):
 
 
 def _summary_messages(question, cols, rows, title):
-    sample = [dict(zip(cols, r)) for r in rows[:40]]
+    sample = [dict(zip(cols, r)) for r in rows[:60]]
+    totals = {c: round(sum(_num(r[i]) or 0 for r in rows), 3) for i, c in enumerate(cols)
+              if rows and all(_num(r[i]) is not None for r in rows if r[i] is not None)
+              and any(_num(r[i]) is not None for r in rows) and not re.search(r"id$|year|lat|lon", c, re.I)}
     return [{"role": "system", "content":
              "Answer the user's question from the query result in 1-3 short sentences of plain language. "
-             "Give the key numbers with units, name the top items when relevant, never mention SQL. "
+             "Use ONLY numbers that appear in the result or the totals given; never estimate. Say how many groups "
+             "or rows there are and the total when it is a count or sum, then name the top items (and the lowest "
+             "when comparing). Units where known. Do not describe or suggest charts, never mention SQL. "
              "If the result is empty, say that nothing matched and suggest a way to rephrase."},
-            {"role": "user", "content": f"Question: {question}\nResult ({len(rows)} rows, columns {cols}"
-                                        f"{', title ' + title if title else ''}):\n"
-                                        f"{json.dumps(sample, default=str)[:6000]}"}]
+            {"role": "user", "content": f"Question: {question}\nResult: {len(rows)} rows (complete"
+                                        f"{', first 60 shown' if len(rows) > 60 else ''}), columns {cols}"
+                                        f"{', title ' + title if title else ''}; column totals {totals}:\n"
+                                        f"{json.dumps(sample, default=str)[:7000]}"}]
 
 
 # =================================================================== rate limit
@@ -706,6 +727,10 @@ def ask(request: Request, body: dict = Body(...)):
         for attempt in range(2):                         # one retry with the database's error
             try:
                 safe = check_sql(sql, allowed)
+                # Grouped answers must be complete: drop a LIMIT the question did not ask for ("top 5").
+                if re.search(r"(?i)\bgroup\s+by\b", safe) and not re.search(
+                        r"(?i)\b(top|first|last|largest|smallest|most|least|highest|lowest|\d+)\b", question):
+                    safe = re.sub(r"(?is)\s+limit\s+\d+\s*(offset\s+\d+\s*)?$", "", safe)
                 names = [t["name"] for t in tables if re.search(rf'\b{re.escape(t["name"])}\b', safe, re.I)]
                 cols, rows = _run_postgis(safe) if eng == "postgis" else _run_sqlite(safe, names)
                 sql, error = safe, None
