@@ -144,8 +144,9 @@ function RequestDataModal({ preselect, onClose }) {
             <p className="hint">{f.reason.trim().length < 20 ? `At least 20 characters (${f.reason.trim().length}/20)` : `${f.reason.length}/2000`}</p>
 
             <div className="rq-note"><Icon name="layers" size={16} />
-              <span>Tables arrive as an Excel file (a <b>Data</b> sheet and a <b>Metadata</b> sheet). Map layers arrive as a zip
-                with <b>GeoJSON</b>, <b>Shapefile</b> and <b>metadata.json</b>.</span></div>
+              <span>Tables arrive as an Excel file (a <b>Data</b> sheet and a <b>Metadata</b> sheet). Map layers arrive
+                with <b>GeoJSON</b> and <b>Shapefile</b>; images (rasters) as <b>GeoTIFF</b>. Every download also has
+                <b>metadata.json</b> and a <b>README</b>.</span></div>
 
             {err && <p className="alert error">{err}</p>}
             <div className="modal-actions">

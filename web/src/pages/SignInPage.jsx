@@ -22,9 +22,11 @@ export default function SignInPage() {
     <AuthLayout title="Welcome back" subtitle="Sign in to request datasets and see your access tokens.">
       {params.get('reason') === 'share' && <p className="alert info">Sign in to share this dataset. No account yet? Create one below, it's free.</p>}
       {params.get('reason') === 'request' && <p className="alert info">Sign in to request data. No account yet? Create one below, it's free; the request form opens right after.</p>}
+      {params.get('reset') === '1' && <p className="alert success">Your password was changed. Sign in with your new password.</p>}
       <form className="form" onSubmit={submit}>
         <label>Email<input type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="you@example.com" /></label>
         <label>Password<PasswordInput autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
+        <p className="auth-forgot"><Link to={`/forgot-password${f.email ? `?email=${encodeURIComponent(f.email)}` : ''}`}>Forgot password?</Link></p>
         {err && <p className="alert error">{err}</p>}
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
       </form>

@@ -276,7 +276,7 @@ def package_approved(r, days):
             "Datasets:\n" + "".join(f"  - {t}\n" for t in titles) + "\n"
             + (f"Note from the RSA team: {r['decisionReason']}\n\n" if r.get("decisionReason") else "")
             + f"Get your data here (sign in with your portal account):\n{link}\n\n"
-            "There you can: Download data - a zip with the data, metadata.json and README.txt;\n"
+            "There you can: Download data - a zip with the data, metadata.json and README.md;\n"
             "               Get token     - your API token to read the data from code.\n\n"
             f"Access lasts until {until} (30 days). Cite the Rwanda Space Agency when you use the data.\n")
     items = "".join(f"<li>{html.escape(t)}</li>" for t in titles)
@@ -289,7 +289,7 @@ def package_approved(r, days):
            f"RSA team:</b> {html.escape(r['decisionReason'])}</p>" if r.get("decisionReason") else "")
         + _button(link, "Get my data")
         + "<p>Sign in with your portal account. You will land on <b>My data access</b>, where you can:</p>"
-        "<ul><li><b>Download data</b>: a zip with the data, <code>metadata.json</code> and <code>README.txt</code></li>"
+        "<ul><li><b>Download data</b>: a zip with the data, <code>metadata.json</code> and <code>README.md</code></li>"
         "<li><b>Get token</b>: your API token to read the data from Python, R or any HTTP client</li></ul>"
         f"<p style=\"color:#55636F\">Access lasts until <b>{until}</b> (30 days). "
         "Cite the Rwanda Space Agency when you use the data.</p>"))
