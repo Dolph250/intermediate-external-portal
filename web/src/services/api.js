@@ -68,13 +68,30 @@ export async function getDataRows(fqn, token, limit = 10) {
 export const downloadUrl = (fqn, token, format = 'csv') =>
   `${ACCESS_API}/data/${fqn}/download.${format}?token=${encodeURIComponent(token)}`
 
-// ---- "Ask the data" (local assistant while it has no server)
+// ---- "Ask the data" (assistant_api.py: GPT with free Llama / Qwen fallback)
 export const CHAT_ENABLED = import.meta.env.VITE_ENABLE_CHAT === 'true'
-const ASSISTANT = (import.meta.env.VITE_ASSISTANT_URL || 'http://localhost:8000').replace(/\/$/, '')
-export async function askTheData(q) {
+// It sits beside the public API on the same server: .../geohub/public -> .../geohub/assistant
+// (so npm run dev with the live VITE_PUBLIC_API also uses the live assistant). With a local
+// public API it is assistant_api.py on port 8000. VITE_ASSISTANT_URL overrides both.
+const guessAssistant = () => {
+  const m = (import.meta.env.VITE_PUBLIC_API || '').match(/^(https?:\/\/.+?\/geohub)\/public/)
+  return m ? `${m[1]}/assistant` : 'http://localhost:8000'
+}
+const ASSISTANT = (import.meta.env.VITE_ASSISTANT_URL || guessAssistant()).replace(/\/$/, '')
+
+// question: {q, model: 'auto'|'gpt'|'llama', image?: data URL, history?: [{q, sql, answer}]}
+export async function askTheData(question) {
+  const body = typeof question === 'string' ? { q: question } : question
   const res = await fetch(`${ASSISTANT}/ask`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.detail || `The assistant returned ${res.status}`)
+  return data
+}
+
+export async function askModels() {
+  const res = await fetch(`${ASSISTANT}/models`)
   if (!res.ok) throw new Error(`The assistant returned ${res.status}`)
   return res.json()
 }
