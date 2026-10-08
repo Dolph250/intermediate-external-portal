@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import DatasetCard from './DatasetCard'
 import MapModal from './MapModal'
@@ -11,10 +11,14 @@ const SORTS = { newest: 'Newest first', popular: 'Most viewed', downloads: 'Most
 
 // Filters on the left, dataset cards on the right. Used on the home page (after the
 // slider) and on /datasets. Filters live in the address (?theme=…&sort=…) so links can be shared.
-export default function DatasetBrowser() {
+// pageSize: how many cards show at first and per "Load more" (0 = show all).
+export default function DatasetBrowser({ pageSize = 0 }) {
   const { datasets, loading, error, themeCounts } = useCatalogue()
   const [params, setParams] = useSearchParams()
   const [mapOf, setMapOf] = useState(null)
+  const [limit, setLimit] = useState(pageSize || Infinity)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const timer = useRef(null)
   const q = params.get('q') || ''
   const theme = params.get('theme') || ''
   const sort = params.get('sort') || 'newest'
@@ -36,6 +40,22 @@ export default function DatasetBrowser() {
     }[sort] || (() => 0)
     return out.sort(by)
   }, [datasets, q, theme, source, sort])
+
+  // a new filter or sort starts again from the first page
+  useEffect(() => { setLimit(pageSize || Infinity) }, [q, theme, source, sort, pageSize])
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  const visible = shown.slice(0, limit)
+  const remaining = shown.length - visible.length
+  const loadMore = () => {
+    if (loadingMore) return
+    setLoadingMore(true)
+    // brief loading state so new cards visibly arrive (and images start loading)
+    timer.current = setTimeout(() => {
+      setLimit((n) => n + pageSize)
+      setLoadingMore(false)
+    }, 450)
+  }
 
   return (
     <div className="datasets-layout">
@@ -76,7 +96,27 @@ export default function DatasetBrowser() {
         {error && <p className="alert error">{error}</p>}
         {loading ? <Loader /> : shown.length === 0
           ? <p className="empty">No dataset matches. Try another keyword or theme.</p>
-          : <div className="card-grid">{shown.map((d) => <DatasetCard key={d.fqn} d={d} onMap={setMapOf} />)}</div>}
+          : (
+            <>
+              <div className="card-grid">
+                {visible.map((d, i) => (
+                  <DatasetCard key={d.fqn} d={d} onMap={setMapOf}
+                               className={pageSize && i >= limit - pageSize ? 'card-in' : ''} />
+                ))}
+              </div>
+              {pageSize > 0 && remaining > 0 && (
+                <div className="load-more">
+                  <button type="button" className="btn btn-outline" onClick={loadMore}
+                          disabled={loadingMore} aria-busy={loadingMore}>
+                    {loadingMore
+                      ? <><span className="spin small" aria-hidden="true" /> Loading…</>
+                      : <>Load more <span className="muted">({Math.min(pageSize, remaining)} of {remaining} more)</span></>}
+                  </button>
+                  <p className="muted small">Showing {visible.length} of {shown.length}</p>
+                </div>
+              )}
+            </>
+          )}
       </section>
       <MapModal dataset={mapOf} onClose={() => setMapOf(null)} />
     </div>

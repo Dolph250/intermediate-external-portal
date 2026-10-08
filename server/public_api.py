@@ -343,6 +343,45 @@ def _desc_loose(text, out):
                 out.append({"type": "p", "lines": got})
 
 
+
+_DESC_ITEM = re.compile(r"^[-*\u2022]\s+(.*)$", re.S)
+_DESC_RULE = re.compile(r"^(-{3,}|\*{3,}|_{3,})$")
+_DESC_KEY = re.compile(r"^([A-Z][^:.\n]{1,48}):\s+(\S.*)$", re.S)
+
+
+def _desc_tidy(blocks):
+    """Collate's own Markdown editor saves '- item' lines and '---' as paragraphs:
+    turn runs of '- ' lines into one list, drop rules, and read 'Label: text' list items."""
+    out = []
+    for b in blocks:
+        if b["type"] == "p":
+            for l in b["lines"]:
+                whole = (f"{l['label']}: {l['text']}" if l["label"] and l["text"] else (l["label"] or l["text"] or "")).strip()
+                if not l["label"] and _DESC_RULE.match(whole):
+                    continue
+                m = None if l["label"] else _DESC_ITEM.match(whole)
+                if m:
+                    item = {"label": None, "text": m.group(1).strip()}
+                    if out and out[-1]["type"] == "list" and out[-1].get("_loose"):
+                        out[-1]["items"].append(item)
+                    else:
+                        out.append({"type": "list", "items": [item], "_loose": True})
+                elif out and out[-1]["type"] == "p" and out[-1].get("_from") is b:
+                    out[-1]["lines"].append(l)
+                else:
+                    out.append({"type": "p", "lines": [l], "_from": b})
+        else:
+            out.append(dict(b))
+    for b in out:
+        b.pop("_from", None)
+        b.pop("_loose", None)
+        if b["type"] == "list":
+            for it in b["items"]:
+                m = None if it["label"] else _DESC_KEY.match(it["text"])
+                if m:
+                    it["label"], it["text"] = m.group(1).strip(), m.group(2).strip()
+    return [b for b in out if (b["type"] == "list" and b["items"]) or (b["type"] == "p" and b["lines"])]
+
 def _desc_blocks(value):
     """A description (HTML, plain text, Markdown or any mix) as plain-text blocks:
        [{type: 'p', lines: [{label, text}]}, {type: 'list', items: [{label, text}]}]"""
@@ -368,7 +407,7 @@ def _desc_blocks(value):
                 out.append({"type": "p", "lines": got})
         pos = m.end()
     _desc_loose(src[pos:], out)
-    return out
+    return _desc_tidy(out)
 
 
 _blocks = _desc_blocks          # name used elsewhere in this file
@@ -377,8 +416,12 @@ _blocks = _desc_blocks          # name used elsewhere in this file
 def _summary(text):
     """First paragraph only - for cards and slides."""
     b = _blocks(text)
-    first = next((x for x in b if x["type"] == "p"), None)
-    return " ".join(l["text"] for l in first["lines"]) if first else _plain(text)
+    # the first real paragraph: skip headings (a lone bold/heading line with no text)
+    first = next((x for x in b if x["type"] == "p" and any(l["text"] for l in x["lines"])), None)
+    if not first:
+        return _plain(text)
+    plain = [l["text"] for l in first["lines"] if not l["label"]]
+    return " ".join(plain or [l["text"] for l in first["lines"]])
 
 
 def _om(path, params=None):
