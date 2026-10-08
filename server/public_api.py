@@ -466,6 +466,113 @@ def change_password(payload: dict = Body(...), authorization: str = Header(defau
     return {"token": make_token(u)}
 
 
+# ================================================================== forgot password
+RESET_MINUTES = int(os.environ.get("PASSWORD_RESET_MINUTES", "60"))
+_reset_asks = {}                                   # email -> [times of recent requests]
+
+
+def _portal_url():
+    """Where reset links point. Taken from the server settings, never from the browser,
+    so nobody can make the email link to another site."""
+    return (os.environ.get("PUBLIC_PORTAL_URL") or "http://localhost:5180/rsa-data-portal").rstrip("/")
+
+
+def _pw_fingerprint(u):
+    """Changes whenever the password changes, so a reset link works only once."""
+    return hashlib.sha256((u["password_hash"] + str(u["session_version"])).encode()).hexdigest()[:16]
+
+
+def make_reset_token(u):
+    body = json.dumps({"k": "reset", "uid": u["id"], "f": _pw_fingerprint(u),
+                       "exp": int(time.time()) + RESET_MINUTES * 60}).encode()
+    return _b64(body) + "." + _b64(hmac.new(SECRET, body, hashlib.sha256).digest())
+
+
+def read_reset_token(token):
+    """The account behind a reset link, or None (bad, expired or already used)."""
+    try:
+        b, sig = (token or "").strip().split(".", 1)
+        body = _unb64(b)
+        if not hmac.compare_digest(_unb64(sig), hmac.new(SECRET, body, hashlib.sha256).digest()):
+            return None
+        data = json.loads(body)
+        if data.get("k") != "reset" or data.get("exp", 0) < time.time():
+            return None
+    except Exception:
+        return None
+    u = query("SELECT * FROM public_users WHERE id = %s", (data.get("uid"),), one=True)
+    if not u or u["status"] != "active" or not hmac.compare_digest(_pw_fingerprint(u), data.get("f", "")):
+        return None
+    return u
+
+
+def _mask(email):
+    name, _, domain = email.partition("@")
+    return (name[:2] + "*" * max(1, len(name) - 2)) + "@" + domain
+
+
+@app.post("/auth/forgot-password")
+def forgot_password(payload: dict = Body(...)):
+    """Always the same answer, so the form can't be used to find out who has an account."""
+    email = (payload.get("email") or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(400, "Enter a valid email address.")
+    answer = {"status": "sent", "minutes": RESET_MINUTES,
+              "message": "If an account uses this email, a link to set a new password is on its way."}
+    now = time.time()
+    recent = [t for t in _reset_asks.get(email, []) if now - t < 900]
+    if len(recent) >= 3:                                 # 3 emails per 15 minutes is plenty
+        return answer
+    _reset_asks[email] = recent + [now]
+    u = query("SELECT * FROM public_users WHERE lower(email) = %s", (email,), one=True)
+    if not u or u["status"] != "active":
+        return answer
+    link = f"{_portal_url()}/reset-password?token={make_reset_token(u)}"
+    if not mailer:
+        print(f"[auth] password reset link for {email}: {link}", file=sys.stderr)
+        return answer
+    import html as _html
+    mailer.send(u["email"], "Rwanda Space Agency: set a new password",
+                f"Hello {u['first_name']},\n\nSomeone (hopefully you) asked to reset the password of your "
+                "Geospatial Data Portal account.\n\nSet a new password here (the link works for "
+                f"{RESET_MINUTES} minutes and only once):\n{link}\n\n"
+                "If you did not ask for this, ignore this email: your password stays the same.\n",
+                mailer._wrap("Set a new password",
+                             f"<p>Hello {_html.escape(u['first_name'])},</p>"
+                             "<p>Someone (hopefully you) asked to reset the password of your Geospatial Data "
+                             "Portal account.</p>" + mailer._button(link, "Set a new password")
+                             + f"<p style=\"color:#55636F;font-size:13px\">The link works for {RESET_MINUTES} "
+                             "minutes and only once. If you did not ask for this, ignore this email: your "
+                             "password stays the same.</p>"))
+    return answer
+
+
+@app.get("/auth/reset-password")
+def check_reset_link(token: str = ""):
+    """Lets the page say straight away when a link has expired or was already used."""
+    u = read_reset_token(token)
+    return {"valid": bool(u), "email": _mask(u["email"]) if u else None}
+
+
+@app.post("/auth/reset-password")
+def reset_password(payload: dict = Body(...)):
+    u = read_reset_token(payload.get("token"))
+    if not u:
+        raise HTTPException(400, "This link has expired or was already used. Ask for a new one.")
+    new = payload.get("password") or ""
+    if not password_ok(new):
+        raise HTTPException(400, "Use 8-64 characters with an uppercase letter, a lowercase letter, "
+                                 "a number and a special character.")
+    query("UPDATE public_users SET password_hash = %s, session_version = session_version + 1 WHERE id = %s",
+          (hash_password(new), u["id"]))                # also signs the account out everywhere
+    _fails.pop(u["email"].lower(), None)                 # lift a lock-out from wrong passwords
+    if mailer:
+        mailer.send(u["email"], "Rwanda Space Agency: your password was changed",
+                    f"Hello {u['first_name']},\n\nThe password of your Geospatial Data Portal account was "
+                    "just changed. If this was not you, contact info@space.gov.rw right away.\n")
+    return {"status": "changed", "email": u["email"]}
+
+
 # ================================================================== data access (shared queue)
 @app.post("/access/request")
 def request_access(payload: dict = Body(...), authorization: str = Header(default="")):

@@ -41,6 +41,10 @@ export const countShare = (fqn, platform) => request(`/datasets/${enc(fqn)}/shar
 export const signUp = (form) => request('/auth/signup', { method: 'POST', body: form })
 export const signIn = (email, password) => request('/auth/login', { method: 'POST', body: { email, password } })
 export const getMe = () => request('/auth/me', { auth: true })
+export const forgotPassword = (email) => request('/auth/forgot-password', { method: 'POST', body: { email } })
+export const checkResetLink = (token) => request(`/auth/reset-password?token=${encodeURIComponent(token)}`)
+export const resetPassword = (token, password) =>
+  request('/auth/reset-password', { method: 'POST', body: { token, password } })
 export const changePassword = (currentPassword, newPassword) =>
   request('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword }, auth: true })
 

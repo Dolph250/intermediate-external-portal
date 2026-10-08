@@ -117,6 +117,8 @@ html[data-theme="dark"] .brand b { color: var(--rsa-light); }
 .auth-foot { margin: 0; font-size: .82rem; color: rgba(255, 255, 255, .7); }
 .auth-main { display: flex; align-items: center; justify-content: center; padding: 40px 20px; background: var(--bg); }
 .auth-card { width: min(520px, 100%); background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); padding: 40px clamp(22px, 4vw, 44px); border: 1px solid var(--line); }
+.auth-forgot { margin: -4px 0 2px; text-align: right; font-size: 14px; }
+.auth-forgot a { font-weight: 600; }
 .auth-switch { text-align: center; margin-top: 18px; color: var(--ink-2); }
 .auth-switch a { font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .auth-video { display: none; } .auth-side { background: linear-gradient(160deg, #0A86C0 0%, var(--rsa-blue) 55%, #34B6E6 100%); } }
