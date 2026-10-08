@@ -26,7 +26,7 @@ export default function HomePage() {
 
       <section className="container" id="browse">
         <h2 className="section-title"><i /> <Icon name="layers" size={22} /> Explore datasets</h2>
-        <DatasetBrowser />
+        <DatasetBrowser pageSize={9} />
       </section>
 
       <section className="container cta">

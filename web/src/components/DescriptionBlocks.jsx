@@ -8,6 +8,13 @@ export default function DescriptionBlocks({ blocks, fallback }) {
     <div className="desc-blocks">
       {blocks.map((b, i) => {
         if (b.type === 'list') {
+          if (b.items.filter((it) => it.label).length < Math.max(2, b.items.length / 2)) {
+            return (
+              <ul key={i} className="desc-bullets">
+                {b.items.map((it, j) => <li key={j}>{it.label && <b>{it.label}: </b>}{it.text}</li>)}
+              </ul>
+            )
+          }
           return (
             <dl key={i} className="desc-list">
               {b.items.map((it, j) => (

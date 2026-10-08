@@ -14,11 +14,13 @@ import SignUpPage from './pages/SignUpPage'
 import ProfilePage from './pages/ProfilePage'
 import NotFoundPage from './pages/NotFoundPage'
 import NotebookPage from './pages/NotebookPage'
+import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 
 export default function App() {
   const { themeCounts } = useCatalogue()
   const { pathname } = useLocation()
-  const bare = pathname === '/signin' || pathname === '/signup'
+  const bare = ['/signin', '/signup', '/forgot-password', '/reset-password'].includes(pathname)
   useEffect(() => { if (!pathname.startsWith('/datasets/')) window.scrollTo(0, 0) }, [pathname])
 
   return (
@@ -32,6 +34,8 @@ export default function App() {
           <Route path="/about" element={<AboutPage />} />
           <Route path="/signin" element={<SignInPage />} />
           <Route path="/signup" element={<SignUpPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="/datasets/:fqn/notebook" element={<NotebookPage />} />
           <Route path="*" element={<NotFoundPage />} />

@@ -29,7 +29,9 @@ data steward approves the request in the internal GeoHub portal.
 Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_DB_URL         postgresql DSN, e.g. "dbname=rsa_public_portal user=postgres password=... host=localhost"
     OM_URL, OM_TOKEN      Collate (read-only use here)
-    PUBLIC_SCHEMAS        comma list of schemas to publish (default: rsa_gisdb.gisdb.public)
+    PUBLIC_SCHEMAS        comma list of schemas to publish (default: rsa_gisdb.gisdb.public; * = all)
+    ACCESS_DB / ACCESS_DB_URL  keep data requests in PostgreSQL (see access_api.py); set the
+                          same value for this API and access_api.py so both portals share them
     PUBLIC_EXCLUDE_TAGS   datasets with any of these tags are hidden (default: PII.Sensitive)
     PUBLIC_AUTH_SECRET    signing key for sign-in tokens (generated and saved if missing)
     PUBLIC_PORTAL_ORIGINS allowed browser origins (default *)
@@ -58,11 +60,7 @@ import requests
 from fastapi import Body, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-try:
-    import psycopg2
-    import psycopg2.extras
-except ImportError:  # pragma: no cover
-    psycopg2 = None
+import pgdb   # psycopg2, or pg8000 where Windows blocks psycopg2's DLL
 
 
 def _load_env_file():
@@ -95,8 +93,10 @@ except ImportError:
 
 OM = os.environ.get("OM_URL", "http://localhost:8585/api/v1").rstrip("/")
 OM_TOKEN = os.environ.get("OM_TOKEN", "")
+# Schemas to publish (service.database.schema, comma separated). Empty or "*" = every
+# table of every service in OpenMetadata.
 PUBLIC_SCHEMAS = [s.strip() for s in os.environ.get(
-    "PUBLIC_SCHEMAS", "rsa_gisdb.gisdb.public").split(",") if s.strip()]
+    "PUBLIC_SCHEMAS", "rsa_gisdb.gisdb.public").split(",") if s.strip() and s.strip() != "*"]
 EXCLUDE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.Sensitive").split(",") if t.strip()}
 DB_URL = os.environ.get("PUBLIC_DB_URL", "dbname=rsa_public_portal user=postgres host=localhost")
 DATA = Path(os.path.expanduser(os.environ.get("GEOHUB_DATA", "~/geohub_data")))
@@ -131,17 +131,13 @@ app.add_middleware(CORSMiddleware,
 
 # ================================================================== database
 def db():
-    if psycopg2 is None:
-        raise HTTPException(500, "psycopg2 is not installed on this server.")
-    if not os.environ.get("PUBLIC_DB_URL"):
-        raise HTTPException(503, "PUBLIC_DB_URL is not set (add it to ~/.geohub.env).")
     try:
-        conn = psycopg2.connect(DB_URL, connect_timeout=10)
+        return pgdb.connect(DB_URL, timeout=10)
+    except ImportError:
+        raise HTTPException(500, "No PostgreSQL driver could be loaded. Run: pip install pg8000")
     except Exception as e:
-        reason = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
-        raise HTTPException(503, f"The portal database is not reachable ({reason}).")
-    conn.autocommit = True
-    return conn
+        print(f"[db] cannot connect to PUBLIC_DB_URL: {type(e).__name__}: {e}", file=sys.stderr)
+        raise HTTPException(503, f"The portal database is not reachable ({type(e).__name__}).")
 
 
 _schema_ready = False
@@ -159,13 +155,14 @@ def query(sql, params=(), one=False):
     ensure_schema()
     conn = db()
     try:
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute(sql, params)
-            if cur.description is None:
-                return None
-            return cur.fetchone() if one else cur.fetchall()
-    except psycopg2.Error as e:
-        raise HTTPException(503, f"Portal database error: {str(e).strip().splitlines()[0]}")
+        cur = conn.cursor()
+        cur.execute(sql, params)
+        if cur.description is None:
+            cur.close()
+            return None
+        out = pgdb.rows(cur)
+        cur.close()
+        return (out[0] if out else None) if one else out
     finally:
         conn.close()
 
@@ -175,10 +172,7 @@ def init_db():
     sql = f.read_text(encoding="utf-8") if f.exists() else SCHEMA_SQL
     conn = db()
     try:
-        with conn.cursor() as cur:
-            cur.execute(sql)
-    except psycopg2.Error as e:
-        raise HTTPException(503, f"Could not create the portal tables: {str(e).strip().splitlines()[0]}")
+        pgdb.run_script(conn, sql)
     finally:
         conn.close()
 
@@ -349,6 +343,45 @@ def _desc_loose(text, out):
                 out.append({"type": "p", "lines": got})
 
 
+
+_DESC_ITEM = re.compile(r"^[-*\u2022]\s+(.*)$", re.S)
+_DESC_RULE = re.compile(r"^(-{3,}|\*{3,}|_{3,})$")
+_DESC_KEY = re.compile(r"^([A-Z][^:.\n]{1,48}):\s+(\S.*)$", re.S)
+
+
+def _desc_tidy(blocks):
+    """Collate's own Markdown editor saves '- item' lines and '---' as paragraphs:
+    turn runs of '- ' lines into one list, drop rules, and read 'Label: text' list items."""
+    out = []
+    for b in blocks:
+        if b["type"] == "p":
+            for l in b["lines"]:
+                whole = (f"{l['label']}: {l['text']}" if l["label"] and l["text"] else (l["label"] or l["text"] or "")).strip()
+                if not l["label"] and _DESC_RULE.match(whole):
+                    continue
+                m = None if l["label"] else _DESC_ITEM.match(whole)
+                if m:
+                    item = {"label": None, "text": m.group(1).strip()}
+                    if out and out[-1]["type"] == "list" and out[-1].get("_loose"):
+                        out[-1]["items"].append(item)
+                    else:
+                        out.append({"type": "list", "items": [item], "_loose": True})
+                elif out and out[-1]["type"] == "p" and out[-1].get("_from") is b:
+                    out[-1]["lines"].append(l)
+                else:
+                    out.append({"type": "p", "lines": [l], "_from": b})
+        else:
+            out.append(dict(b))
+    for b in out:
+        b.pop("_from", None)
+        b.pop("_loose", None)
+        if b["type"] == "list":
+            for it in b["items"]:
+                m = None if it["label"] else _DESC_KEY.match(it["text"])
+                if m:
+                    it["label"], it["text"] = m.group(1).strip(), m.group(2).strip()
+    return [b for b in out if (b["type"] == "list" and b["items"]) or (b["type"] == "p" and b["lines"])]
+
 def _desc_blocks(value):
     """A description (HTML, plain text, Markdown or any mix) as plain-text blocks:
        [{type: 'p', lines: [{label, text}]}, {type: 'list', items: [{label, text}]}]"""
@@ -374,7 +407,7 @@ def _desc_blocks(value):
                 out.append({"type": "p", "lines": got})
         pos = m.end()
     _desc_loose(src[pos:], out)
-    return out
+    return _desc_tidy(out)
 
 
 _blocks = _desc_blocks          # name used elsewhere in this file
@@ -383,8 +416,12 @@ _blocks = _desc_blocks          # name used elsewhere in this file
 def _summary(text):
     """First paragraph only - for cards and slides."""
     b = _blocks(text)
-    first = next((x for x in b if x["type"] == "p"), None)
-    return " ".join(l["text"] for l in first["lines"]) if first else _plain(text)
+    # the first real paragraph: skip headings (a lone bold/heading line with no text)
+    first = next((x for x in b if x["type"] == "p" and any(l["text"] for l in x["lines"])), None)
+    if not first:
+        return _plain(text)
+    plain = [l["text"] for l in first["lines"] if not l["label"]]
+    return " ".join(plain or [l["text"] for l in first["lines"]])
 
 
 def _om(path, params=None):
@@ -450,10 +487,12 @@ def catalogue():
 
 def _load_catalogue():
     rows = []
-    for schema in PUBLIC_SCHEMAS:
+    for schema in (PUBLIC_SCHEMAS or [None]):
         after = None
         while True:
-            params = {"databaseSchema": schema, "limit": 200, "fields": "owners,tags,columns"}
+            params = {"limit": 200, "fields": "owners,tags,columns"}
+            if schema:
+                params["databaseSchema"] = schema
             if after:
                 params["after"] = after
             page = _om("tables", params)
@@ -769,6 +808,113 @@ def change_password(payload: dict = Body(...), authorization: str = Header(defau
     return {"token": make_token(u)}
 
 
+# ================================================================== forgot password
+RESET_MINUTES = int(os.environ.get("PASSWORD_RESET_MINUTES", "60"))
+_reset_asks = {}                                   # email -> [times of recent requests]
+
+
+def _portal_url():
+    """Where reset links point. Taken from the server settings, never from the browser,
+    so nobody can make the email link to another site."""
+    return (os.environ.get("PUBLIC_PORTAL_URL") or "http://localhost:5180/rsa-data-portal").rstrip("/")
+
+
+def _pw_fingerprint(u):
+    """Changes whenever the password changes, so a reset link works only once."""
+    return hashlib.sha256((u["password_hash"] + str(u["session_version"])).encode()).hexdigest()[:16]
+
+
+def make_reset_token(u):
+    body = json.dumps({"k": "reset", "uid": u["id"], "f": _pw_fingerprint(u),
+                       "exp": int(time.time()) + RESET_MINUTES * 60}).encode()
+    return _b64(body) + "." + _b64(hmac.new(SECRET, body, hashlib.sha256).digest())
+
+
+def read_reset_token(token):
+    """The account behind a reset link, or None (bad, expired or already used)."""
+    try:
+        b, sig = (token or "").strip().split(".", 1)
+        body = _unb64(b)
+        if not hmac.compare_digest(_unb64(sig), hmac.new(SECRET, body, hashlib.sha256).digest()):
+            return None
+        data = json.loads(body)
+        if data.get("k") != "reset" or data.get("exp", 0) < time.time():
+            return None
+    except Exception:
+        return None
+    u = query("SELECT * FROM public_users WHERE id = %s", (data.get("uid"),), one=True)
+    if not u or u["status"] != "active" or not hmac.compare_digest(_pw_fingerprint(u), data.get("f", "")):
+        return None
+    return u
+
+
+def _mask(email):
+    name, _, domain = email.partition("@")
+    return (name[:2] + "*" * max(1, len(name) - 2)) + "@" + domain
+
+
+@app.post("/auth/forgot-password")
+def forgot_password(payload: dict = Body(...)):
+    """Always the same answer, so the form can't be used to find out who has an account."""
+    email = (payload.get("email") or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(400, "Enter a valid email address.")
+    answer = {"status": "sent", "minutes": RESET_MINUTES,
+              "message": "If an account uses this email, a link to set a new password is on its way."}
+    now = time.time()
+    recent = [t for t in _reset_asks.get(email, []) if now - t < 900]
+    if len(recent) >= 3:                                 # 3 emails per 15 minutes is plenty
+        return answer
+    _reset_asks[email] = recent + [now]
+    u = query("SELECT * FROM public_users WHERE lower(email) = %s", (email,), one=True)
+    if not u or u["status"] != "active":
+        return answer
+    link = f"{_portal_url()}/reset-password?token={make_reset_token(u)}"
+    if not mailer:
+        print(f"[auth] password reset link for {email}: {link}", file=sys.stderr)
+        return answer
+    import html as _html
+    mailer.send(u["email"], "Rwanda Space Agency: set a new password",
+                f"Hello {u['first_name']},\n\nSomeone (hopefully you) asked to reset the password of your "
+                "Geospatial Data Portal account.\n\nSet a new password here (the link works for "
+                f"{RESET_MINUTES} minutes and only once):\n{link}\n\n"
+                "If you did not ask for this, ignore this email: your password stays the same.\n",
+                mailer._wrap("Set a new password",
+                             f"<p>Hello {_html.escape(u['first_name'])},</p>"
+                             "<p>Someone (hopefully you) asked to reset the password of your Geospatial Data "
+                             "Portal account.</p>" + mailer._button(link, "Set a new password")
+                             + f"<p style=\"color:#55636F;font-size:13px\">The link works for {RESET_MINUTES} "
+                             "minutes and only once. If you did not ask for this, ignore this email: your "
+                             "password stays the same.</p>"))
+    return answer
+
+
+@app.get("/auth/reset-password")
+def check_reset_link(token: str = ""):
+    """Lets the page say straight away when a link has expired or was already used."""
+    u = read_reset_token(token)
+    return {"valid": bool(u), "email": _mask(u["email"]) if u else None}
+
+
+@app.post("/auth/reset-password")
+def reset_password(payload: dict = Body(...)):
+    u = read_reset_token(payload.get("token"))
+    if not u:
+        raise HTTPException(400, "This link has expired or was already used. Ask for a new one.")
+    new = payload.get("password") or ""
+    if not password_ok(new):
+        raise HTTPException(400, "Use 8-64 characters with an uppercase letter, a lowercase letter, "
+                                 "a number and a special character.")
+    query("UPDATE public_users SET password_hash = %s, session_version = session_version + 1 WHERE id = %s",
+          (hash_password(new), u["id"]))                # also signs the account out everywhere
+    _fails.pop(u["email"].lower(), None)                 # lift a lock-out from wrong passwords
+    if mailer:
+        mailer.send(u["email"], "Rwanda Space Agency: your password was changed",
+                    f"Hello {u['first_name']},\n\nThe password of your Geospatial Data Portal account was "
+                    "just changed. If this was not you, contact info@space.gov.rw right away.\n")
+    return {"status": "changed", "email": u["email"]}
+
+
 # ================================================================== data access (shared queue)
 @app.post("/access/request")
 def request_access(payload: dict = Body(...), authorization: str = Header(default="")):
@@ -871,14 +1017,21 @@ def my_access(authorization: str = Header(default="")):
         expired = r.get("status") == "approved" and r.get("expires") and r["expires"] < now
         live = r.get("status") == "approved" and not expired and r.get("token")
         package = r.get("kind") == "package"
+        base = os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")
+        fqns = (r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])) if package else []
+        titles = r.get("datasetTitles") or []
         rows.append({"id": r["id"], "dataset": r["dataset"], "datasetTitle": r.get("datasetTitle"),
                      "dataRequested": r.get("dataRequested"),
+                     "decisionReason": r.get("decisionReason") or r.get("declineReason"),
                      "kind": "package" if package else "api", "reference": r.get("group"),
                      "status": "expired" if expired else r["status"], "requested": r.get("requested"),
                      "approved": r.get("approved"), "expires": r.get("expires"),
-                     "token": r.get("token") if live and not package else None,
-                     "downloadUrl": (f'{os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}/package/{r["token"]}'
-                                     if live and package else None)})
+                     # The same token opens the downloads and the data API (/data/<dataset>).
+                     "token": r.get("token") if live else None,
+                     "downloadUrl": f'{base}/package/{r["token"]}' if live and package else None,
+                     "datasets": [{"fqn": f, "title": titles[i] if i < len(titles) else f.split(".")[-1],
+                                   "downloadUrl": f'{base}/package/{r["token"]}/{i + 1}'}
+                                  for i, f in enumerate(fqns)] if live else []})
     return {"requests": rows, "publicUrl": os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}
 
 
@@ -891,6 +1044,12 @@ if __name__ == "__main__":
         except HTTPException as e:
             sys.exit(f"FAILED: {e.detail}")
         print("Tables ready: public_users, dataset_views, dataset_shares")
+        if access._store_cfg() is not None:
+            access.load()
+            print("Data request tables ready:", access.store_label())
     else:
         import uvicorn
+        if mailer:
+            print(mailer.check())
+            print("new-request alerts go to:", ", ".join(mailer.admin_emails()) or "(nobody: set GEOHUB_TEAM)")
         uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PUBLIC_PORT", "8040")))

@@ -7,6 +7,7 @@
   /geohub/catalogue         full portal API (OM + ArcGIS)  geohub_test/catalogue_api.py
   /geohub/access            data-access requests/tokens    geohub_test/access_api.py
   /geohub/maps              map layers, no LLM             geohub_test/maps_api.py
+  /geohub/assistant         "Ask the data" (GPT + free)    assistant_api.py
 
 Settings come from ~/.geohub.env. Catalogue, access and maps need the
 X-GeoHub-Key header (or ?key=) except for a few public routes listed below.
@@ -153,6 +154,7 @@ def _authorize(environ, label):
 _acc, _acc_err = _load("access_api")
 _map, _map_err = _load("maps_api")
 _pub, _pub_err = _load("public_api")          # RSA public data portal (visitors)
+_ast, _ast_err = _load("assistant_api")       # "Ask the data" (GPT, free Llama/Qwen fallback)
 
 # Sign-in lives beside the catalogue under the same /portal-api prefix, so the
 # frontend's VITE_PORTAL_API base serves both: /portal-api/auth/* and
@@ -179,6 +181,8 @@ mounts = {
     "/geohub/maps": _guard(_bridge(_map, _map_err, "maps", wait_time=120), "maps"),
     # Public portal: no GeoHub key - visitors have their own accounts (public_api.py)
     "/geohub/public": _bridge(_pub, _pub_err, "public portal"),
+    # Public too (both portals call it); assistant_api limits questions per visitor per hour
+    "/geohub/assistant": _bridge(_ast, _ast_err, "assistant", wait_time=300),
 }
 
 # ---------------------------------------------------------------- routing

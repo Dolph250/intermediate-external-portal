@@ -44,11 +44,11 @@ import io
 import json
 import os
 import secrets
+import sys
 import time
 import uuid
 from pathlib import Path
 
-import psycopg2
 import requests
 
 import mailer
@@ -70,6 +70,157 @@ PG = {
     "user": os.environ.get("PG_USER", "chatbot_ro"),
     "password": os.environ.get("PG_PASSWORD") or os.environ.get("PGPASSWORD", ""),
 }
+_service_cache = {}
+
+
+def _env_for(service, key):
+    """PG_HOST_RSADB etc. for one service, else the general PG_HOST."""
+    tag = "".join(ch if ch.isalnum() else "_" for ch in (service or "")).upper()
+    return os.environ.get(f"PG_{key}_{tag}") if tag else None
+
+
+def pg_target(fqn=None):
+    """Where a table's rows live, worked out from its catalogue name
+    service.database.schema.table:
+
+      database  the second part of the name (each table is read from its own database)
+      host/port PG_HOST_<SERVICE> / PG_PORT_<SERVICE> if set, otherwise the OpenMetadata
+                service connection, otherwise PG_HOST / PG_PORT
+      user      PG_USER_<SERVICE>, otherwise PG_USER, otherwise the OpenMetadata username
+      password  PG_PASSWORD_<SERVICE>, otherwise PG_PASSWORD (OpenMetadata never
+                returns passwords)
+    So one PG_PASSWORD is enough when every service uses the same login."""
+    parts = (fqn or "").split(".")
+    service = parts[0] if len(parts) >= 4 else None
+    target = dict(PG)
+    target["serviceType"] = None
+    if len(parts) >= 4:
+        target["dbname"] = parts[1]
+    if service:
+        if service not in _service_cache:
+            conf = {}
+            try:
+                r = requests.get(f"{OM}/services/databaseServices/name/{service}", timeout=20,
+                                 headers={"Authorization": f"Bearer {OM_TOKEN}"})
+                if r.ok:
+                    conf = ((r.json().get("connection") or {}).get("config") or {})
+            except requests.RequestException:
+                pass
+            _service_cache[service] = conf
+        conf = _service_cache[service]
+        target["serviceType"] = conf.get("type")
+        host_port = conf.get("hostPort") or ""
+        if host_port:
+            host, _, port = host_port.rpartition(":") if ":" in host_port else (host_port, "", "")
+            # OpenMetadata in Docker reaches the PC as host.docker.internal; from the PC it is localhost
+            if host in ("host.docker.internal", "docker.for.win.localhost"):
+                host = "127.0.0.1"
+            target["host"] = host or target["host"]
+            if port.isdigit():
+                target["port"] = int(port)
+        # The login must match the password, which always comes from these settings,
+        # so a PG_USER you set wins over the username stored in OpenMetadata.
+        if conf.get("username") and not os.environ.get("PG_USER"):
+            target["user"] = conf["username"]
+        for key, field, cast in (("HOST", "host", str), ("PORT", "port", int),
+                                 ("USER", "user", str), ("PASSWORD", "password", str),
+                                 ("DB", "dbname", str)):
+            v = _env_for(service, key)
+            if v:
+                target[field] = cast(v)
+    return target
+
+
+def is_postgres(fqn):
+    """False when OpenMetadata says the table's service is not PostgreSQL (e.g. ArcGIS Online)."""
+    kind = pg_target(fqn).get("serviceType")
+    return not kind or kind.lower() in ("postgres", "postgresql", "postgis")
+
+
+def where_text(fqn, schema, name):
+    """Human description of where a table was looked for (for error messages)."""
+    pg = pg_target(fqn)
+    kind = pg.get("serviceType")
+    if kind and kind.lower() not in ("postgres", "postgresql", "postgis"):
+        return (f"{name} comes from a {kind} source, not PostgreSQL. Data from that source can only "
+                "be downloaded when the table has its ArcGIS item id (custom property agolItemId) set "
+                "in OpenMetadata.")
+    return (f"{name} was not found in schema \"{schema}\" of database \"{pg['dbname']}\" on "
+            f"{pg['host']}:{pg['port']} (user {pg['user']}). Check that this login can read it, or set "
+            f"PG_HOST_/PG_PORT_/PG_USER_/PG_PASSWORD_<SERVICE> for this service.")
+
+
+def pg_connect(fqn=None):
+    """A read-only connection to the database that holds `fqn`
+    (psycopg2, or pg8000 where Windows blocks psycopg2's DLL; see pgdb.py).
+    OpenMetadata often stores a Docker-only host name (e.g. "postgres" or "db"); when that
+    can't be reached from this PC, PG_HOST / PG_PORT are tried instead."""
+    pg = pg_target(fqn)
+    if not pg["password"]:
+        raise HTTPException(500, "PG_PASSWORD is not set on this service.")
+    try:
+        return pgdb.connect(pg, readonly=True, timeout=20)
+    except ImportError:
+        raise HTTPException(500, "No PostgreSQL driver could be loaded. Run: pip install pg8000")
+    except Exception as first:
+        tried, last = {(pg["host"], int(pg["port"]))}, first
+        for host, port in ((PG["host"], PG["port"]), (PG["host"], pg["port"]), ("localhost", pg["port"])):
+            if (host, int(port)) in tried:
+                continue
+            tried.add((host, int(port)))
+            try:
+                conn = pgdb.connect(dict(pg, host=host, port=int(port)), readonly=True, timeout=20)
+            except Exception as e:
+                last = e
+                continue
+            print(f"[data] {pg['host']}:{pg['port']} (from OpenMetadata) not reachable; used "
+                  f"{host}:{port} instead", file=sys.stderr)
+            return conn
+        raise last
+
+
+def diagnose(conn, fqn, schema, name):
+    """Why a table can't be read: missing, or this login has no SELECT permission."""
+    pg = pg_target(fqn)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT to_regclass(%s)::text", (f'"{schema}"."{name}"',))
+        exists = cur.fetchone()[0]
+        if not exists:
+            cur.execute("""SELECT table_schema FROM information_schema.tables WHERE lower(table_name)=lower(%s)""",
+                        (name,))
+            other = [x[0] for x in cur.fetchall()]
+            return (f'{schema}.{name} does not exist in database "{pg["dbname"]}" on {pg["host"]}:{pg["port"]}'
+                    + (f"; found it in schema(s): {', '.join(other)}" if other else
+                       ". Check that OpenMetadata points this service at the right database"))
+        cur.execute("SELECT has_table_privilege(current_user, %s, 'SELECT')", (exists,))
+        if not cur.fetchone()[0]:
+            return (f'login "{pg["user"]}" has no permission to read {schema}.{name}. As the table owner '
+                    f'(e.g. postgres), run in database "{pg["dbname"]}":  '
+                    f'GRANT USAGE ON SCHEMA "{schema}" TO {pg["user"]}; '
+                    f'GRANT SELECT ON ALL TABLES IN SCHEMA "{schema}" TO {pg["user"]};')
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+    return where_text(fqn, schema, name)
+
+
+def note_issue(rid, fqn, msg):
+    """Keep the last download problem on the request so the admin sees it in Data access."""
+    try:
+        db = load()
+        for x in db["requests"]:
+            if x["id"] == rid:
+                issues = x.get("packageIssues") or {}
+                if msg:
+                    issues[fqn] = {"error": msg[:600], "at": time.strftime("%Y-%m-%d %H:%M")}
+                else:
+                    issues.pop(fqn, None)
+                x["packageIssues"] = issues
+                save(db)
+                return
+    except Exception as e:
+        print("[package] could not save the issue on the request:", e, file=sys.stderr)
+
 
 AGOL = os.environ.get("AGOL_URL", "https://disa.maps.arcgis.com")
 AGOL_USER = os.environ.get("AGOL_USER", "")
@@ -88,14 +239,180 @@ PURPOSES = {"ACADEMIA", "RESEARCH_AND_DEVELOPMENT", "BUSINESS",
 
 
 # ------------------------------------------------------------------ storage
+# Requests are kept in PostgreSQL when ACCESS_DB (a database name, using the PG_HOST /
+# PG_PORT / PG_USER / PG_PASSWORD login) or ACCESS_DB_URL (a full postgresql:// URL) is
+# set; both portals then read and write the same table. Without it they are kept in
+# ACCESS_STORE (access_requests.json), as before. The first time the table is used, any
+# requests already in that JSON file are copied into it.
+#
+#   data_access_requests  one row per request: requester, institution, what they asked
+#                         for and why, status, datasets sent, decision reason, who
+#                         decided and when, expiry; `record` holds the full entry
+#   data_access_log       one row per download / API call
+import datetime as _dt
+
+import pgdb
+
+STORE_DB_SQL = """
+CREATE TABLE IF NOT EXISTS data_access_requests (
+    id                TEXT PRIMARY KEY,
+    reference         TEXT,
+    kind              TEXT,                 -- package (data request) | api (token)
+    source            TEXT,                 -- public | internal
+    status            TEXT NOT NULL,        -- pending | approved | declined | revoked
+    first_name        TEXT,
+    last_name         TEXT,
+    full_name         TEXT,
+    email             TEXT,                 -- account email; download links go here
+    contact_email     TEXT,
+    phone             TEXT,
+    institution       TEXT,
+    institution_email TEXT,
+    data_requested    TEXT,                 -- "What data are you asking for?"
+    request_reason    TEXT,                 -- the requester's description / reason
+    datasets          TEXT,                 -- catalogue names sent, comma separated
+    dataset_titles    TEXT,
+    decision          TEXT,                 -- approved | declined | revoked
+    decision_reason   TEXT,                 -- the admin's reason (required)
+    decided_by        TEXT,
+    decided_at        TIMESTAMPTZ,
+    requested_at      TIMESTAMPTZ,
+    expires_at        TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ,
+    record            JSONB NOT NULL,       -- the full entry, including the download token
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS data_access_requests_status ON data_access_requests (status);
+CREATE INDEX IF NOT EXISTS data_access_requests_email  ON data_access_requests (lower(email));
+CREATE TABLE IF NOT EXISTS data_access_log (
+    id         BIGSERIAL PRIMARY KEY,
+    at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    request_id TEXT,
+    email      TEXT,
+    path       TEXT,
+    rows       INTEGER
+);
+"""
+_store_ready = False
+
+
+def _store_cfg():
+    url = os.environ.get("ACCESS_DB_URL", "").strip()
+    if url:
+        return pgdb.parse_dsn(url)
+    name = os.environ.get("ACCESS_DB", "").strip()
+    if not name:
+        return None
+    return {"host": PG["host"], "port": PG["port"], "dbname": name,
+            "user": PG["user"], "password": PG["password"]}
+
+
+def _store_conn():
+    global _store_ready
+    conn = pgdb.connect(_store_cfg())
+    if not _store_ready:
+        pgdb.run_script(conn, STORE_DB_SQL)
+        if STORE.exists():                    # requests saved to the JSON file before: copy the missing ones
+            try:
+                old = json.loads(STORE.read_text(encoding="utf-8")).get("requests") or []
+            except ValueError:
+                old = []
+            cur = conn.cursor()
+            cur.execute("SELECT id FROM data_access_requests")
+            have = {row[0] for row in cur.fetchall()}
+            cur.close()
+            missing = [r for r in old if r.get("id") and r["id"] not in have]
+            if missing:
+                _upsert(conn, missing)
+                print(f"[store] copied {len(missing)} request(s) from {STORE.resolve()} into the database",
+                      file=sys.stderr)
+        _store_ready = True
+    return conn
+
+
+def _ts(value):
+    """'2026-10-07 10:58' or epoch seconds -> datetime (None stays None)."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, (int, float)):
+        return _dt.datetime.fromtimestamp(value, _dt.timezone.utc)
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return _dt.datetime.strptime(str(value), fmt).astimezone()
+        except ValueError:
+            pass
+    return None
+
+
+def _upsert(conn, requests_):
+    cur = conn.cursor()
+    for r in requests_:
+        ds = r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])
+        cur.execute("""
+            INSERT INTO data_access_requests (id, reference, kind, source, status, first_name, last_name,
+                full_name, email, contact_email, phone, institution, institution_email, data_requested,
+                request_reason, datasets, dataset_titles, decision, decision_reason, decided_by, decided_at,
+                requested_at, expires_at, revoked_at, record, updated_at)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb, now())
+            ON CONFLICT (id) DO UPDATE SET
+                reference=EXCLUDED.reference, kind=EXCLUDED.kind, source=EXCLUDED.source,
+                status=EXCLUDED.status, first_name=EXCLUDED.first_name, last_name=EXCLUDED.last_name,
+                full_name=EXCLUDED.full_name, email=EXCLUDED.email, contact_email=EXCLUDED.contact_email,
+                phone=EXCLUDED.phone, institution=EXCLUDED.institution,
+                institution_email=EXCLUDED.institution_email, data_requested=EXCLUDED.data_requested,
+                request_reason=EXCLUDED.request_reason, datasets=EXCLUDED.datasets,
+                dataset_titles=EXCLUDED.dataset_titles, decision=EXCLUDED.decision,
+                decision_reason=EXCLUDED.decision_reason, decided_by=EXCLUDED.decided_by,
+                decided_at=EXCLUDED.decided_at, requested_at=EXCLUDED.requested_at,
+                expires_at=EXCLUDED.expires_at, revoked_at=EXCLUDED.revoked_at,
+                record=EXCLUDED.record, updated_at=now()
+            WHERE data_access_requests.record IS DISTINCT FROM EXCLUDED.record""", (
+            r["id"], r.get("group"), r.get("kind") or "api", r.get("source"), r.get("status") or "pending",
+            r.get("firstName"), r.get("lastName"), r.get("name"), r.get("email"), r.get("contactEmail"),
+            r.get("phone"), r.get("organisation"), r.get("institutionEmail"), r.get("dataRequested"),
+            r.get("reason") or r.get("note"), ",".join(ds), r.get("datasetTitle"),
+            r.get("decision"), r.get("decisionReason"), r.get("decidedBy"), _ts(r.get("decidedAt")),
+            _ts(r.get("requested")), _ts(r.get("expires")), _ts(r.get("revoked")),
+            json.dumps(r, default=str)))
+    cur.close()
+
+
 def load():
-    if not STORE.exists():
-        return {"requests": [], "log": []}
-    return json.loads(STORE.read_text(encoding="utf-8"))
+    if _store_cfg() is None:
+        if not STORE.exists():
+            return {"requests": [], "log": []}
+        return json.loads(STORE.read_text(encoding="utf-8"))
+    conn = _store_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT record FROM data_access_requests ORDER BY requested_at DESC NULLS LAST, id")
+        reqs = [r[0] if isinstance(r[0], dict) else json.loads(r[0]) for r in cur.fetchall()]
+        cur.execute("SELECT at, request_id, email, path, rows FROM data_access_log ORDER BY id DESC LIMIT 2000")
+        log = [{"at": a.strftime("%Y-%m-%d %H:%M:%S") if hasattr(a, "strftime") else str(a),
+                "request": rid, "email": em, "path": pa, "rows": ro}
+               for a, rid, em, pa, ro in reversed(cur.fetchall())]
+        cur.close()
+        return {"requests": reqs, "log": log}
+    finally:
+        conn.close()
 
 
 def save(db):
-    STORE.write_text(json.dumps(db, indent=2), encoding="utf-8")
+    if _store_cfg() is None:
+        STORE.write_text(json.dumps(db, indent=2), encoding="utf-8")
+        return
+    conn = _store_conn()
+    try:
+        _upsert(conn, db.get("requests") or [])
+    finally:
+        conn.close()
+
+
+def store_label():
+    cfg = _store_cfg()
+    if cfg is None:
+        return str(STORE.resolve())
+    return f"PostgreSQL {cfg.get('host')}:{cfg.get('port')}/{cfg.get('dbname')} (table data_access_requests)"
 
 
 def find_token(token):
@@ -131,11 +448,21 @@ def log_use(db, request, path, rows):
         bump_stats(request["dataset"], path, rows)
     except OSError:
         pass
-    db["log"].append({"at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                      "request": request["id"], "email": request["email"],
-                      "path": path, "rows": rows})
-    db["log"] = db["log"][-2000:]
-    save(db)
+    entry = {"at": time.strftime("%Y-%m-%d %H:%M:%S"),
+             "request": request["id"], "email": request["email"], "path": path, "rows": rows}
+    if _store_cfg() is None:
+        db["log"].append(entry)
+        db["log"] = db["log"][-2000:]
+        save(db)
+        return
+    conn = _store_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("INSERT INTO data_access_log (request_id, email, path, rows) VALUES (%s,%s,%s,%s)",
+                    (request["id"], request["email"], path, int(rows or 0)))
+        cur.close()
+    finally:
+        conn.close()
 
 
 # ------------------------------------------------------------- catalogue
@@ -212,6 +539,9 @@ def approve(rid: str, body: dict = Body(default={})):
         if r["id"] == rid:
             if r["status"] == "approved":
                 return {"token": r["token"], "already": True}
+            reason = (body.get("reason") or "").strip()[:2000]
+            if r.get("kind") == "package" and len(reason) < 5:
+                raise HTTPException(400, "Write the reason for approving this request (it is saved with the request).")
             if r.get("kind") == "package":
                 # The visitor described the data in words; the approver says which dataset(s) to send:
                 #   POST /access/requests/<id>/approve  {"datasets": ["rsa_gisdb.gisdb.public.power_mv_rw", ...]}
@@ -230,6 +560,8 @@ def approve(rid: str, body: dict = Body(default={})):
             r["status"] = "approved"
             r["approvedBy"] = body.get("approvedBy", "GeoHub")
             r["approved"] = time.strftime("%Y-%m-%d %H:%M")
+            r["decision"], r["decisionReason"] = "approved", reason
+            r["decidedBy"], r["decidedAt"] = r["approvedBy"], r["approved"]
             days = int(body.get("days", 90))
             if r.get("kind") == "package":
                 days = PACKAGE_DAYS                      # data requests always last 30 days
@@ -238,18 +570,26 @@ def approve(rid: str, body: dict = Body(default={})):
             mailed = mailer.package_approved(r, days) if r.get("kind") == "package" else mailer.approved(r, days)
             return {"token": r["token"], "emailed": mailed, "expires_in_days": days, "email": r["email"],
                     "message": "Send this token to the requester. It is shown once here, "
-                               "but stays in access_requests.json."}
+                               "but stays in the request store."}
     raise HTTPException(404, "No such request.")
 
 
 @app.post("/access/requests/{rid}/revoke")
-def revoke(rid: str):
+def revoke(rid: str, body: dict = Body(default={})):
+    """Stop an approved request's links/token. {reason, revokedBy}; the reason is saved
+    and, for data requests, included in the email."""
     db = load()
     for r in db["requests"]:
         if r["id"] == rid:
             r["status"] = "revoked"
             r["token"] = None
             r["revoked"] = time.strftime("%Y-%m-%d %H:%M")
+            r["revokedBy"] = body.get("revokedBy", "GeoHub")
+            r["revokeReason"] = (body.get("reason") or "").strip()[:2000]
+            r["decision"] = "revoked"
+            if r["revokeReason"]:
+                r["decisionReason"] = r["revokeReason"]
+            r["decidedBy"], r["decidedAt"] = r["revokedBy"], r["revoked"]
             save(db)
             mailer.package_revoked(r) if r.get("kind") == "package" else mailer.revoked(r)
             return {"revoked": rid}
@@ -303,28 +643,33 @@ def read_exported(table_name, limit, offset):
     return cols, [[r.get(c) for c in cols] for r in page], len(props)
 
 
-def read_postgis(table_name, limit, offset):
+def schema_of(fqn):
+    """service.database.schema.table -> schema (public when the name is short)."""
+    parts = (fqn or "").split(".")
+    return parts[-2] if len(parts) >= 4 else "public"
+
+
+def read_postgis(table_name, limit, offset, schema="public", fqn=None):
     if os.environ.get("PG_ENABLED", "1") == "0":
         return read_exported(table_name, limit, offset)
-    if not PG["password"]:
-        raise HTTPException(500, "PG_PASSWORD is not set on this service.")
-    conn = psycopg2.connect(**PG)
+    conn = pg_connect(fqn)
     try:
-        conn.set_session(readonly=True, autocommit=True)
-        with conn.cursor() as cur:
+        cur = conn.cursor()
+        if True:
             cur.execute("SET statement_timeout = 30000")
             cur.execute("""SELECT column_name FROM information_schema.columns
-                           WHERE table_schema='public' AND table_name=%s
-                             AND udt_name NOT IN ('geometry','geography')
-                           ORDER BY ordinal_position""", (table_name,))
+                           WHERE table_schema=%s AND table_name=%s
+                             AND udt_name NOT IN ('geometry','geography','raster')
+                           ORDER BY ordinal_position""", (schema, table_name))
             cols = [c[0] for c in cur.fetchall()]
             if not cols:
-                raise HTTPException(404, f"{table_name} is not readable by this service.")
+                print(f"[data] {diagnose(conn, fqn, schema, table_name)}", file=sys.stderr)
+                raise HTTPException(404, f"{table_name} is not readable by this service yet.")
             quoted = ", ".join(f'"{c}"' for c in cols)
-            cur.execute(f'SELECT {quoted} FROM public."{table_name}" '
+            cur.execute(f'SELECT {quoted} FROM "{schema}"."{table_name}" '
                         f'LIMIT %s OFFSET %s', (limit, offset))
             rows = [[None if v is None else v for v in r] for r in cur.fetchall()]
-            cur.execute(f'SELECT count(*) FROM public."{table_name}"')
+            cur.execute(f'SELECT count(*) FROM "{schema}"."{table_name}"')
             total = cur.fetchone()[0]
     finally:
         conn.close()
@@ -400,30 +745,30 @@ def _exported_features(table_name):
 
 
 def _postgis_features(table_name, limit):
-    conn = psycopg2.connect(**PG)
+    conn = pg_connect()          # read-only; psycopg2 or pg8000 (pgdb.py)
+    cur = conn.cursor()
     try:
-        conn.set_session(readonly=True, autocommit=True)
-        with conn.cursor() as cur:
-            cur.execute("SET statement_timeout = 30000")
-            cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
-                           WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position""",
-                        (table_name,))
-            cols = cur.fetchall()
-            geo = next((c for c, t in cols if t in ("geometry", "geography")), None)
-            if not geo:
-                raise HTTPException(404, f"{table_name} has no geometry column to map.")
-            attrs = [c for c, t in cols if t not in ("geometry", "geography")]
-            g = f'"{geo}"::geometry'
-            quoted = ", ".join(f'"{c}"' for c in attrs)
-            cur.execute(
-                f"SELECT ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
-                f"ELSE ST_Transform({g}, 4326) END, 6){', ' + quoted if quoted else ''} "
-                f'FROM public."{table_name}" WHERE "{geo}" IS NOT NULL LIMIT %s', (limit,))
-            feats = [{"type": "Feature", "geometry": json.loads(r[0]) if r[0] else None,
-                      "properties": dict(zip(attrs, r[1:]))} for r in cur.fetchall()]
-            cur.execute(f'SELECT count(*) FROM public."{table_name}" WHERE "{geo}" IS NOT NULL')
-            total = cur.fetchone()[0]
+        cur.execute("SET statement_timeout = 30000")
+        cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
+                       WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position""",
+                    (table_name,))
+        cols = cur.fetchall()
+        geo = next((c for c, t in cols if t in ("geometry", "geography")), None)
+        if not geo:
+            raise HTTPException(404, f"{table_name} has no geometry column to map.")
+        attrs = [c for c, t in cols if t not in ("geometry", "geography")]
+        g = f'"{geo}"::geometry'
+        quoted = ", ".join(f'"{c}"' for c in attrs)
+        cur.execute(
+            f"SELECT ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
+            f"ELSE ST_Transform({g}, 4326) END, 6){', ' + quoted if quoted else ''} "
+            f'FROM public."{table_name}" WHERE "{geo}" IS NOT NULL LIMIT %s', (limit,))
+        feats = [{"type": "Feature", "geometry": json.loads(r[0]) if r[0] else None,
+                  "properties": dict(zip(attrs, r[1:]))} for r in cur.fetchall()]
+        cur.execute(f'SELECT count(*) FROM public."{table_name}" WHERE "{geo}" IS NOT NULL')
+        total = cur.fetchone()[0]
     finally:
+        cur.close()
         conn.close()
     return feats, total
 
@@ -475,14 +820,19 @@ def fetch(fqn, limit, offset):
     item = (table.get("extension") or {}).get("agolItemId")
     if item:
         return read_agol(item, limit, offset)
-    return read_postgis(table["name"], limit, offset)
+    full = table.get("fullyQualifiedName") or fqn
+    if not is_postgres(full):
+        print(f"[data] {where_text(full, schema_of(full), table['name'])}", file=sys.stderr)
+        raise HTTPException(404, f"{table['name']} can't be read through this service yet.")
+    return read_postgis(table["name"], limit, offset, schema_of(full), full)
 
 
 @app.get("/data/{fqn}")
 def data(fqn: str, token: str = Query(...), page: int = 1, limit: int = 100):
     db, req = find_token(token)
-    if req["dataset"] != fqn:
-        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    allowed = req.get("datasets") or [req["dataset"]]
+    if fqn not in allowed:
+        raise HTTPException(403, f"That token is for {', '.join(allowed)}, not {fqn}.")
     limit = max(1, min(limit, 1000))
     offset = (max(page, 1) - 1) * limit
     cols, rows, total = fetch(fqn, limit, offset)
@@ -500,8 +850,9 @@ def preview(fqn: str, token: str = Query(...)):
 @app.get("/data/{fqn}/download.csv")
 def download(fqn: str, token: str = Query(...)):
     db, req = find_token(token)
-    if req["dataset"] != fqn:
-        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    allowed = req.get("datasets") or [req["dataset"]]
+    if fqn not in allowed:
+        raise HTTPException(403, f"That token is for {', '.join(allowed)}, not {fqn}.")
     cols, rows, total = fetch(fqn, MAX_ROWS, 0)
     log_use(db, req, f"/data/{fqn}/download.csv", len(rows))
 
@@ -589,37 +940,71 @@ def _package_request(token):
 
 
 def _build_one(r, fqn):
+    """(filename, media, bytes, ok). Never raises: if the rows can't be read, the zip still
+    holds metadata.json and a README (with the token) saying the data comes later; the
+    real reason is printed in this window for the RSA team."""
     import data_package
-    table = om_table(fqn)
     portal = (r.get("portalUrl") or "").rstrip("/")
     url = f"{portal}/datasets/{requests.utils.quote(fqn, safe='')}" if portal else (r.get("datasetUrl") or fqn)
-    return data_package.build(table, title=table.get("displayName") or table["name"], url=url, request=r)
+    table = None
+    try:
+        table = om_table(fqn)
+        name, media, blob = data_package.build(table, title=table.get("displayName") or table["name"],
+                                               url=url, request=r)
+        if (r.get("packageIssues") or {}).get(fqn):
+            note_issue(r["id"], fqn, None)
+        return name, media, blob, True
+    except Exception as e:                       # PackageError, database refused / unreachable, OM down
+        msg = str(e.detail) if isinstance(e, HTTPException) else str(e)
+        if not isinstance(e, data_package.PackageError):
+            msg = f"{type(e).__name__}: {msg}"
+        print(f"[package] request {r.get('group') or r['id']} ({r.get('email')}) {fqn}: {msg}", file=sys.stderr)
+        note_issue(r["id"], fqn, msg)
+    title = (table or {}).get("displayName") or (table or {}).get("name") or fqn.split(".")[-1]
+    try:
+        name, media, blob = data_package.build_unavailable(table, title=title, url=url, request=r, fqn=fqn)
+    except Exception as e:
+        print(f"[package] metadata-only zip failed for {fqn}: {type(e).__name__}: {e}", file=sys.stderr)
+        name, media = f"{data_package.safe_name(title)}_NOT_INCLUDED.txt", "text/plain"
+        blob = (f"{title}\r\nThe data could not be prepared right now. Please try again later.\r\n").encode()
+    return name, media, blob, False
+
+
+_mail_status = {"at": 0, "text": ""}
+
+
+@app.get("/access/email-status")
+def email_status():
+    """For GeoHub's Data requests page: are emails really going out? (checked at most once a minute)"""
+    if time.time() - _mail_status["at"] > 60:
+        _mail_status.update(at=time.time(), text=mailer.check() if mailer else "email: mailer.py missing")
+    t = _mail_status["text"]
+    return {"ok": t.startswith("email: ON"), "status": t,
+            "sender": os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or None,
+            "admins": mailer.admin_emails() if mailer else []}
 
 
 @app.get("/package/{token}/{n}")
 def package_one(token: str, n: int):
     """One dataset of an approved data request (the approval email has one link per dataset):
-    an Excel file (Data + Metadata sheets) for tables, or a zip with GeoJSON + Shapefile +
-    metadata.json for map layers."""
-    import data_package
+    a zip with the data (Excel for tables; GeoJSON + Shapefile for map layers), metadata.json
+    and README.md with the API token."""
     db, r, refused = _package_request(token)
     if refused:
         return refused
     fqns = r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])
     if not 1 <= n <= len(fqns):
         return _page("Not found", "This request has no such dataset.", 404)
-    try:
-        name, media, blob = _build_one(r, fqns[n - 1])
-    except data_package.PackageError as e:
-        return _page("Not available yet", f"{e} The RSA team has been told; please try again later.", 503)
-    log_use(db, dict(r, dataset=fqns[n - 1]), "/package", 0)
+    name, media, blob, ok = _build_one(r, fqns[n - 1])
+    if ok:
+        log_use(db, dict(r, dataset=fqns[n - 1]), "/package", 0)
     return Response(blob, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/package/{token}")
 def package(token: str):
-    """Everything in an approved data request: the single file, or one zip holding each dataset's file."""
-    import data_package
+    """Everything in an approved data request: one zip holding each dataset's zip. A dataset
+    whose rows can't be read is still there (metadata + note), and NOT_INCLUDED.txt lists it."""
     import zipfile
     db, r, refused = _package_request(token)
     if refused:
@@ -627,26 +1012,44 @@ def package(token: str):
     fqns = r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])
     if not fqns:
         return _page("Nothing to download", "No dataset is attached to this request yet.", 404)
-    try:
-        files = [_build_one(r, fqn) for fqn in fqns]
-    except data_package.PackageError as e:
-        return _page("Not available yet", f"{e} The RSA team has been told; please try again later.", 503)
-    for fqn in fqns:
-        log_use(db, dict(r, dataset=fqn), "/package", 0)
+    files = [(fqn, *_build_one(r, fqn)) for fqn in fqns]
+    for fqn, _, _, _, ok in files:
+        if ok:
+            log_use(db, dict(r, dataset=fqn), "/package", 0)
     if len(files) == 1:
-        name, media, blob = files[0]
-    else:
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
-            for fname, _, data in files:
-                zf.writestr(fname, data)
-        name, media, blob = f"RSA_data_{r.get('group') or r['id']}.zip", "application/zip", buf.getvalue()
-    return Response(blob, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        _, name, media, blob, _ = files[0]
+        return Response(blob, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    buf = io.BytesIO()
+    missing = []
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+        used = set()
+        for fqn, fname, _, data, ok in files:
+            base, dot, ext = fname.rpartition(".")
+            k, out = 2, fname
+            while out in used:                   # two tables with the same name in different schemas
+                out, k = f"{base}_{k}.{ext}" if dot else f"{fname}_{k}", k + 1
+            used.add(out)
+            zf.writestr(out, data)
+            if not ok:
+                missing.append(f"  - {fqn.split('.')[-1]}  ({out}: metadata and API token only)")
+        if missing:
+            zf.writestr("NOT_INCLUDED.txt", "\r\n".join([
+                "These datasets could not be read from their source when this file was made.",
+                "Their metadata and your API token are included; the RSA team has been told.",
+                "Download again later from the same link, or from My data access on the portal.", "",
+                *missing]))
+    name = f"RSA_data_{r.get('group') or r['id']}.zip"
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/access/requests/{rid}/decline")
 def decline(rid: str, body: dict = Body(default={})):
-    """Refuse a pending request; the requester gets an email with the reason, if one is given."""
+    """Refuse a pending request. {reason (required), declinedBy}; the reason is saved with
+    the request and sent to the requester."""
+    reason = (body.get("reason") or "").strip()[:2000]
+    if len(reason) < 5:
+        raise HTTPException(400, "Write the reason for declining this request (it is saved and emailed).")
     db = load()
     for r in db["requests"]:
         if r["id"] == rid:
@@ -655,7 +1058,9 @@ def decline(rid: str, body: dict = Body(default={})):
             r["status"] = "declined"
             r["declined"] = time.strftime("%Y-%m-%d %H:%M")
             r["declinedBy"] = body.get("declinedBy", "GeoHub")
-            r["declineReason"] = (body.get("reason") or "").strip()[:1000]
+            r["declineReason"] = reason
+            r["decision"], r["decisionReason"] = "declined", reason
+            r["decidedBy"], r["decidedAt"] = r["declinedBy"], r["declined"]
             save(db)
             return {"declined": rid, "emailed": mailer.declined(r)}
     raise HTTPException(404, "No such request.")
@@ -709,7 +1114,7 @@ def health():
     db = load()
     return {"ok": True, "requests": len(db["requests"]),
             "pending": sum(1 for r in db["requests"] if r["status"] == "pending"),
-            "store": str(STORE.resolve())}
+            "store": store_label()}
 
 
 @app.post("/access/mail/test")
@@ -738,5 +1143,8 @@ if __name__ == "__main__":
     if not OM_TOKEN:
         raise SystemExit("OM_TOKEN is not set.")
     import uvicorn
-    print(f"data access on http://localhost:{PORT}   store: {STORE.resolve()}")
+    print(f"data access on http://localhost:{PORT}   requests stored in: {store_label()}")
+    print(mailer.check() if mailer else "email: mailer.py missing")
+    if mailer:
+        print("new-request alerts go to:", ", ".join(mailer.admin_emails()) or "(nobody: set GEOHUB_TEAM)")
     uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")

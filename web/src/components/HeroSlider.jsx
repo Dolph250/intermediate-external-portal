@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
 import RequestDataButton from './RequestData'
@@ -16,15 +16,30 @@ export default function HeroSlider({ datasets = [], stats }) {
   const slides = [{ intro: true }, ...featured]
   const [i, setI] = useState(0)
   const [paused, setPaused] = useState(false)
+  // Pause while the pointer is over the slider itself. Native listeners on purpose: React's
+  // own enter/leave events would treat the Request data form (opened from a slide) as part
+  // of the slider and stop the slides for as long as the form is open.
+  const hero = useRef(null)
+  useEffect(() => {
+    const el = hero.current
+    if (!el) return undefined
+    const on = () => setPaused(true)
+    const off = () => setPaused(false)
+    el.addEventListener('mouseenter', on)
+    el.addEventListener('mouseleave', off)
+    return () => { el.removeEventListener('mouseenter', on); el.removeEventListener('mouseleave', off) }
+  }, [])
 
   useEffect(() => {
     if (paused || slides.length < 2) return
+    // Keeps moving even while the Request data form is open; the form keeps its cursor
+    // because it focuses its first field only once, when it opens.
     const t = setInterval(() => setI((x) => (x + 1) % slides.length), 6500)
     return () => clearInterval(t)
   }, [paused, slides.length])
 
   return (
-    <section className="hero" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+    <section className="hero" ref={hero}>
       <div className="hero-track" style={{ transform: `translateY(-${i * 100}%)` }}>
         {slides.map((s, n) => {
           const th = s.intro ? null : themeOf(s.theme)
@@ -41,7 +56,7 @@ export default function HeroSlider({ datasets = [], stats }) {
                        water and services, documented and ready to use.</p>
                     <div className="hero-actions">
                       <Link to="/datasets" className="btn btn-light">Explore datasets <Icon name="arrow" size={16} /></Link>
-                      <RequestDataButton className="btn btn-light" />
+                      <RequestDataButton className="btn btn-light" openKey="home" />
                       <Link to="/about" className="btn btn-ghost">Learn more</Link>
                     </div>
                     {stats && <p className="hero-meta"><Icon name="layers" size={15} /> {fmtNumber(stats.datasets)} datasets ·
@@ -55,7 +70,10 @@ export default function HeroSlider({ datasets = [], stats }) {
                     <p className="hero-desc">{(s.summary || s.description)?.slice(0, 180)}{(s.summary || s.description)?.length > 180 ? '…' : ''}</p>
                     <p className="hero-meta"><Icon name="eye" size={15} /> {fmtNumber(s.views)} views
                       <span className="dot">·</span><Icon name="download" size={15} /> {fmtNumber(s.downloads)} downloads</p>
-                    <Link to={datasetPath(s.fqn)} className="btn btn-light">View dataset <Icon name="arrow" size={16} /></Link>
+                    <div className="hero-actions">
+                      <Link to={datasetPath(s.fqn)} className="btn btn-light">View dataset <Icon name="arrow" size={16} /></Link>
+                      <RequestDataButton className="btn btn-light" openKey={`slide-${n}`} />
+                    </div>
                   </>
                 )}
               </div>

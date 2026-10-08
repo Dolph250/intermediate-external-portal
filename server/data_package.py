@@ -1,15 +1,17 @@
 """
 data_package.py - builds the file a requester downloads once a data request is approved.
 
-    table without geometry  ->  <name>.xlsx   sheet "Data"  + sheet "Metadata"
-    layer with geometry     ->  <name>.zip    <name>.geojson
-                                              <name>.shp/.shx/.dbf/.prj/.cpg  (one set per geometry kind)
-                                              metadata.json
-                                              README.txt
+    every dataset           ->  <name>.zip    metadata.json + README.md (with the API token)
+    table without geometry  ->    + <name>.xlsx   sheet "Data"  + sheet "Metadata"
+    layer with geometry     ->    + <name>.geojson
+                                    shapefile/<name>.shp/.shx/.dbf/.prj/.cpg  (one set per geometry kind)
+    raster / imagery        ->    + <name>.tif    GeoTIFF, from a PostGIS raster table
+                                    (or the original file: custom property filePath, or RASTER_DIR)
 
 Everything is built in memory from the same sources access_api.py already reads
-(PostGIS gisdb, the exported layer files, or ArcGIS Online), so nothing is stored
-on disk. Coordinates are delivered in WGS 84 (EPSG:4326).
+(PostGIS, the exported layer files, ArcGIS Online, raster files), so nothing is stored
+on disk. Vector coordinates are delivered in WGS 84 (EPSG:4326); rasters keep their
+own projection (it is in the GeoTIFF and in metadata.json).
 
 Needs:  pip install openpyxl pyshp
 """
@@ -19,6 +21,7 @@ import gzip
 import html
 import io
 import json
+import sys
 import os
 import re
 import time
@@ -67,40 +70,225 @@ def read_dataset(table):
     item = (table.get("extension") or {}).get("agolItemId")
     if item:
         return _read_agol(A, item)
+    path = raster_file(table)
+    if path:
+        return {"raster": {"path": path, "ext": os.path.splitext(path)[1].lower() or ".tif"}}
     if os.environ.get("PG_ENABLED", "1") == "0":
         return _read_export(A, table["name"])
-    return _read_postgis(A, table["name"])
+    fqn = table.get("fullyQualifiedName")
+    if not A.is_postgres(fqn):
+        raise PackageError(A.where_text(fqn, A.schema_of(fqn), table["name"]))
+    return _read_postgis(A, table["name"], A.schema_of(table.get("fullyQualifiedName")),
+                         table.get("fullyQualifiedName"))
 
 
-def _read_postgis(A, name):
-    import psycopg2
-    if not A.PG["password"]:
+def _read_postgis(A, name, schema="public", fqn=None):
+    if not A.pg_target(fqn)["password"]:
         raise PackageError("PG_PASSWORD is not set on the data service.")
-    conn = psycopg2.connect(**A.PG)
     try:
-        conn.set_session(readonly=True, autocommit=True)
-        with conn.cursor() as cur:
-            cur.execute("SET statement_timeout = 120000")
-            cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
-                           WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position""", (name,))
-            info = cur.fetchall()
-            if not info:
-                raise PackageError(f"{name} is not readable by the data service.")
-            cols = [c for c, t in info if t not in ("geometry", "geography")]
-            geom = next((c for c, t in info if t in ("geometry", "geography")), None)
-            select = [f'"{c}"' for c in cols]
-            if geom:
-                g = f'"{geom}"::geometry'
-                select.append(f"ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
-                              f"ELSE ST_Transform({g}, 4326) END, 7)")
-            cur.execute(f'SELECT {", ".join(select)} FROM public."{name}" LIMIT %s', (MAX_ROWS,))
+        conn = A.pg_connect(fqn)      # psycopg2, or pg8000 where Windows blocks psycopg2's DLL
+    except Exception as e:
+        pg = A.pg_target(fqn)
+        raise PackageError(f'could not connect to database "{pg["dbname"]}" on {pg["host"]}:{pg["port"]} as '
+                           f'{pg["user"]}: {type(e).__name__}: {getattr(e, "detail", e)}')
+    try:
+        cur = conn.cursor()
+        cur.execute("SET statement_timeout = 120000")
+        cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
+                       WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position""", (schema, name))
+        info = cur.fetchall()
+        if not info:                  # missing, or this login may not read it
+            raise PackageError(A.diagnose(conn, fqn, schema, name))
+        rast = next((c for c, t in info if t == "raster"), None)
+        if rast:                      # imagery: deliver it as a GeoTIFF
+            return _read_raster(cur, schema, name, rast)
+        cols = [c for c, t in info if t not in ("geometry", "geography")]
+        geom = next((c for c, t in info if t in ("geometry", "geography")), None)
+        select = ", ".join(f'"{c}"' for c in cols) or "NULL"
+        src = f'FROM "{schema}"."{name}" LIMIT %s'
+        out = None
+        if geom:
+            g = f'"{geom}"::geometry'
+            # 1) as WGS 84; 2) as stored (unknown or odd projection); 3) attributes only
+            for expr in (f"ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
+                         f"ELSE ST_Transform({g}, 4326) END, 7)", f"ST_AsGeoJSON({g}, 7)"):
+                try:
+                    cur.execute(f"SELECT {select}, {expr} {src}", (MAX_ROWS,))
+                    out = cur.fetchall()
+                    break
+                except Exception as e:
+                    print(f"[package] {schema}.{name}: geometry read failed ({type(e).__name__}: {e}); "
+                          "trying another way", file=sys.stderr)
+            if out is None:
+                geom = None
+        if out is None:
+            cur.execute(f"SELECT {select} {src}", (MAX_ROWS,))
             out = cur.fetchall()
+    except PackageError:
+        raise
+    except Exception as e:
+        raise PackageError(f"reading {schema}.{name} failed: {type(e).__name__}: {e}")
     finally:
         conn.close()
     if geom:
         return {"columns": cols, "rows": [[_plain(v) for v in r[:-1]] for r in out],
-                "geometries": [json.loads(r[-1]) if r[-1] else None for r in out]}
+                "geometries": [_geo(r[-1]) for r in out]}
     return {"columns": cols, "rows": [[_plain(v) for v in r] for r in out], "geometries": None}
+
+
+def _geo(v):
+    if not v:
+        return None
+    if isinstance(v, dict):
+        return v
+    try:
+        return json.loads(v)
+    except (TypeError, ValueError):
+        return None
+
+
+RASTER_EXT = (".tif", ".tiff", ".img", ".jp2", ".vrt", ".nc", ".ecw", ".sid", ".png", ".jpg")
+RASTER_MAX_TILES = int(os.environ.get("PACKAGE_MAX_TILES", "5000"))
+
+
+def raster_file(table):
+    """A raster kept as a file instead of in PostGIS: the table's custom property
+    filePath (or rasterPath / sourceFile), or <RASTER_DIR>/<name>.tif|.tiff|..."""
+    ext = table.get("extension") or {}
+    for key in ("filePath", "rasterPath", "sourceFile", "path"):
+        p = ext.get(key)
+        if isinstance(p, str) and p.strip() and os.path.isfile(os.path.expanduser(p.strip())):
+            return os.path.expanduser(p.strip())
+    folder = os.environ.get("RASTER_DIR")
+    if folder and table.get("name"):
+        for root in [folder] + [os.path.join(folder, d) for d in ("tif", "tiff", "raster", "imagery")]:
+            for e in RASTER_EXT:
+                for n in (table["name"], table["name"].lower()):
+                    f = os.path.join(root, n + e)
+                    if os.path.isfile(f):
+                        return f
+    return None
+
+
+def tiff_band_names(blob, names):
+    """Write band names into a GeoTIFF (GDAL_METADATA tag, which QGIS/ArcGIS/rasterio read):
+    the first directory is copied to the end of the file with the tag added. Pure Python,
+    classic TIFF and BigTIFF; returns the input unchanged if anything looks unusual."""
+    import struct
+    from xml.sax.saxutils import escape
+    if not names:
+        return blob
+    try:
+        end = {b"II": "<", b"MM": ">"}[blob[:2]]
+        big = struct.unpack(end + "H", blob[2:4])[0] == 43
+        if big:
+            off = struct.unpack(end + "Q", blob[8:16])[0]
+            n = struct.unpack(end + "Q", blob[off:off + 8])[0]
+            esz, ent, cnt, nxt, inline = 20, end + "HHQQ", end + "Q", end + "Q", 8
+            first = off + 8
+        else:
+            off = struct.unpack(end + "I", blob[4:8])[0]
+            n = struct.unpack(end + "H", blob[off:off + 2])[0]
+            esz, ent, cnt, nxt, inline = 12, end + "HHII", end + "H", end + "I", 4
+            first = off + 2
+        entries = [blob[first + i * esz:first + (i + 1) * esz] for i in range(n)]
+        tags = [struct.unpack(ent, e)[0] for e in entries]
+        if 42112 in tags:
+            return blob
+        next_ifd = blob[first + n * esz:first + n * esz + struct.calcsize(nxt)]
+        xml = ("<GDALMetadata>" + "".join(
+            f'<Item name="DESCRIPTION" sample="{b - 1}" role="description">{escape(str(t))}</Item>'
+            for b, t in sorted(names.items())) + "</GDALMetadata>").encode() + b"\0"
+        out = bytearray(blob)
+        if len(out) % 2:
+            out += b"\0"
+        xml_at = len(out)
+        out += xml
+        if len(out) % 2:
+            out += b"\0"
+        new = struct.pack(ent, 42112, 2, len(xml), xml_at) if len(xml) > inline else None
+        entries.append(new)
+        entries.sort(key=lambda e: struct.unpack(ent, e)[0])
+        ifd_at = len(out)
+        out += struct.pack(cnt, len(entries)) + b"".join(entries) + next_ifd
+        if big:
+            out[8:16] = struct.pack(end + "Q", ifd_at)
+        else:
+            if ifd_at > 0xFFFFFFFF:
+                return blob
+            out[4:8] = struct.pack(end + "I", ifd_at)
+        return bytes(out)
+    except Exception as e:
+        print(f"[package] band names not written into the GeoTIFF ({type(e).__name__}: {e})", file=sys.stderr)
+        return blob
+
+
+def _bytes(v):
+    return bytes(v) if isinstance(v, (bytes, bytearray, memoryview)) else v
+
+
+def _read_raster(cur, schema, name, col):
+    """PostGIS raster -> GeoTIFF bytes. Tiles are merged into one image when they line up;
+    otherwise each tile becomes its own GeoTIFF (tiles/<name>_0001.tif ...)."""
+    for setting in ("SET postgis.gdal_enabled_drivers = 'GTiff'", "SET postgis.enable_outdb_rasters = true"):
+        try:
+            cur.execute(setting)
+        except Exception:
+            pass
+    r, t = f'"{col}"', f'"{schema}"."{name}"'
+    info = {}
+    try:
+        cur.execute(f"""SELECT count(*), min(ST_SRID({r})), max(ST_NumBands({r})),
+                               min(ST_ScaleX({r})), min(abs(ST_ScaleY({r}))),
+                               ST_AsGeoJSON(ST_Transform(ST_SetSRID(ST_Extent(ST_Envelope({r}))::geometry,
+                                            min(ST_SRID({r}))), 4326), 6)
+                        FROM {t} WHERE {r} IS NOT NULL""")
+        n, srid, bands, px, py, ext = cur.fetchone()
+        info = {"tileCount": n, "srid": srid, "bandCount": bands, "pixelSize": [px, py],
+                "extentWGS84": _geo(ext)}
+        cur.execute(f"""SELECT n, (ST_BandMetaData(rast, n)).pixeltype, (ST_BandMetaData(rast, n)).nodatavalue
+                        FROM (SELECT {r} AS rast FROM {t} WHERE {r} IS NOT NULL LIMIT 1) x,
+                             generate_series(1, ST_NumBands(rast)) n ORDER BY n""")
+        bands = cur.fetchall()
+        names = {}
+        try:                                      # band names kept by load_raster.py
+            cur.execute("SELECT col_description(%s::regclass, attnum) FROM pg_attribute "
+                        "WHERE attrelid = %s::regclass AND attname = %s", (t, t, col))
+            row = cur.fetchone()
+            if row and row[0] and row[0].startswith("Bands:"):
+                for part in row[0][6:].split(","):
+                    num, _, label = part.strip().partition(" ")
+                    if num.isdigit() and label and label != f"band {num}":
+                        names[int(num)] = label
+        except Exception:
+            pass
+        info["bands"] = [{"band": n, "name": names.get(n), "pixelType": pt, "noData": nd} for n, pt, nd in bands]
+        types = sorted({b["pixelType"] for b in info["bands"] if b["pixelType"]})
+        info["pixelType"] = types[0] if len(types) == 1 else ", ".join(types)
+    except Exception as e:
+        print(f"[package] {schema}.{name}: raster summary skipped ({type(e).__name__}: {e})", file=sys.stderr)
+    errors = []
+    for sql in (f"SELECT ST_AsTIFF(ST_Union({r})) FROM {t} WHERE {r} IS NOT NULL",
+                f"SELECT ST_AsGDALRaster(ST_Union({r}), 'GTiff') FROM {t} WHERE {r} IS NOT NULL"):
+        try:
+            cur.execute(sql)
+            blob = _bytes(cur.fetchone()[0])
+            if blob:
+                return {"raster": {"bytes": blob, "ext": ".tif", "info": info}}
+        except Exception as e:
+            errors.append(f"{type(e).__name__}: {e}")
+    try:                                          # tiles that can't be merged: one GeoTIFF each
+        cur.execute(f"SELECT ST_AsTIFF({r}) FROM {t} WHERE {r} IS NOT NULL LIMIT %s", (RASTER_MAX_TILES,))
+        tiles = [_bytes(x[0]) for x in cur.fetchall() if x[0]]
+        if tiles:
+            return {"raster": {"tiles": tiles, "ext": ".tif", "info": info}}
+    except Exception as e:
+        errors.append(f"{type(e).__name__}: {e}")
+    hint = ""
+    if any("GDAL" in x or "driver" in x.lower() for x in errors):
+        hint = (" The database does not allow GeoTIFF export: as a superuser run "
+                "ALTER SYSTEM SET postgis.gdal_enabled_drivers = 'GTiff'; SELECT pg_reload_conf();")
+    raise PackageError(f"could not export raster {schema}.{name} as GeoTIFF ({errors[-1] if errors else 'empty'}).{hint}")
 
 
 def _read_export(A, name):
@@ -328,44 +516,148 @@ def _write_shapefile(zf, base, columns, rows, geoms):
     return written
 
 
-def build_zip(data, meta):
+def _api_lines(meta, request):
+    """README section: how to read the same data from code with the request's token."""
+    if not request or not request.get("token"):
+        return []
+    api = os.environ.get("ACCESS_PUBLIC_URL", "http://localhost:8030").rstrip("/")
+    fqn = meta.get("identifier")
+    tok = request["token"]
+    until = (_dt.datetime.fromtimestamp(request["expires"]).strftime("%d %B %Y")
+             if request.get("expires") else "further notice")
+    lines = ["", "## API access", "",
+             f"Your access token (valid until **{until}**; keep it private, every call is logged):", "",
+             f"    {tok}", ""]
+    if meta.get("dataFormat") == "GeoTIFF":
+        lines += ["This dataset is an image (raster), so it comes as the GeoTIFF above. The token opens the "
+                  "data API (rows as JSON or CSV) for the tables and map layers of this request.", ""]
+    else:
+        lines += ["| What | URL |", "|---|---|",
+                  f"| Rows as JSON (page by page) | `{api}/data/{fqn}?token={tok}&page=1&limit=100` |",
+                  f"| Whole table as CSV | `{api}/data/{fqn}/download.csv?token={tok}` |", "",
+                  "In Python:", "", "```python", "import requests, pandas as pd",
+                  f'r = requests.get("{api}/data/{fqn}",',
+                  f'                 params={{"token": "{tok}", "page": 1, "limit": 1000}})',
+                  'df = pd.DataFrame(r.json()["data"])', "```", ""]
+    lines += ["The token stops working if the Rwanda Space Agency revokes this access or when it expires."]
+    return lines
+
+
+def _readme(meta, files, request=None, notice=None):
+    """README.md: what is in the zip, the API token, how to cite, terms."""
+    access = meta.get("access") or {}
+    granted = access.get("grantedTo") or "-"
+    if access.get("institution"):
+        granted += f" ({access['institution']})"
+    out = [f"# {meta['title']}", "",
+           f"{INSTITUTION} - {PORTAL}  ",
+           f"Reference **{access.get('reference') or '-'}** - granted to {granted}", ""]
+    if meta.get("description"):
+        out += [meta["description"], ""]
+    if notice:
+        out += ["## Data not included yet", "", *notice, ""]
+    out += ["## Files", "", "| File | Contents |", "|---|---|",
+            *[f"| `{f}` | {d} |" for f, d in files],
+            "| `metadata.json` | catalogue metadata: description, owners, columns, tags, citation |",
+            "| `README.md` | this file |"]
+    if meta.get("dataFormat") == "GeoTIFF":
+        r = meta.get("raster") or {}
+        facts = [("Projection", f"EPSG:{r['srid']}" if r.get("srid") else None),
+                 ("Bands", r.get("bandCount")), ("Pixel type", r.get("pixelType")),
+                 ("Pixel size", " x ".join(str(x) for x in r["pixelSize"]) if r.get("pixelSize") else None),
+                 ("Tiles in the database", r.get("tileCount"))]
+        facts = [(k, v) for k, v in facts if v not in (None, "")]
+        if facts:
+            out += ["", "## Image", "", *[f"- **{k}:** {v}" for k, v in facts]]
+        if r.get("bands"):
+            out += ["", "| Band | Name | Pixel type | No data |", "|---|---|---|---|",
+                    *[f"| {b['band']} | {b.get('name') or '-'} | {b.get('pixelType') or '-'} | "
+                      f"{'-' if b.get('noData') is None else b['noData']} |" for b in r["bands"]]]
+        if facts or r.get("bands"):
+            out += ["", "Open the `.tif` in QGIS, ArcGIS Pro or with Python (`rasterio`, `rioxarray`)."]
+    out += _api_lines(meta, request)
+    out += ["", "## How to cite", "", meta["citation"], "",
+            "## Terms", "",
+            "Cite the source; do not redistribute without permission from the Rwanda Space Agency; "
+            "use the data only for the purpose stated in your request.", ""]
+    return "\n".join(out)
+
+
+def build_zip(data, meta, request=None):
+    """One zip per dataset: the data, metadata.json and README.md (with API access).
+       table without geometry -> <name>.xlsx (Data + Metadata sheets)
+       map layer              -> <name>.geojson + shapefile/
+       raster / imagery       -> <name>.tif (GeoTIFF)"""
     base = safe_name(meta.get("name") or "dataset")
-    cols, rows, geoms = data["columns"], data["rows"], data["geometries"]
-    meta = dict(meta, coordinateSystem="EPSG:4326 (WGS 84)", featureCount=len(rows),
-                geometryTypes=sorted({g["type"] for g in geoms if g}))
-    fc = {"type": "FeatureCollection", "name": base,
-          "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
-          "features": [{"type": "Feature", "properties": dict(zip(cols, r)), "geometry": g}
-                       for r, g in zip(rows, geoms)]}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(f"{base}.geojson", json.dumps(fc, ensure_ascii=False, default=str))
-        shp_note = _write_shapefile(zf, base, cols, rows, geoms)
+        if data.get("raster"):
+            rs = data["raster"]
+            ext = rs.get("ext") or ".tif"
+            meta = dict(meta, dataFormat="GeoTIFF" if ext in (".tif", ".tiff") else ext.lstrip(".").upper(),
+                        raster=rs.get("info") or {})
+            if ext in (".tif", ".tiff"):
+                meta["dataFormat"] = "GeoTIFF"
+            if rs.get("path"):
+                zf.write(rs["path"], f"{base}{ext}")
+                files = [(f"{base}{ext}", "the image, as stored by the Rwanda Space Agency")]
+            elif rs.get("bytes"):
+                names = {b["band"]: b["name"] for b in (rs.get("info") or {}).get("bands") or [] if b.get("name")}
+                zf.writestr(f"{base}{ext}", tiff_band_names(rs["bytes"], names))
+                files = [(f"{base}{ext}", "the image as one GeoTIFF (all tiles merged, original projection)")]
+            else:
+                for i, t in enumerate(rs["tiles"], 1):
+                    zf.writestr(f"tiles/{base}_{i:04d}.tif", t)
+                files = [(f"tiles/{base}_0001.tif ...", f"the image as {len(rs['tiles'])} GeoTIFF tiles "
+                          "(they could not be merged; in QGIS: Raster > Miscellaneous > Build Virtual Raster)")]
+        else:
+            cols, rows, geoms = data["columns"], data["rows"], data["geometries"]
+            if geoms is not None:
+                meta = dict(meta, dataFormat="GeoJSON + Shapefile", coordinateSystem="EPSG:4326 (WGS 84)",
+                            featureCount=len(rows), geometryTypes=sorted({g["type"] for g in geoms if g}))
+                fc = {"type": "FeatureCollection", "name": base,
+                      "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
+                      "features": [{"type": "Feature", "properties": dict(zip(cols, r)), "geometry": g}
+                                   for r, g in zip(rows, geoms)]}
+                zf.writestr(f"{base}.geojson", json.dumps(fc, ensure_ascii=False, default=str))
+                try:
+                    shp_note = _write_shapefile(zf, base, cols, rows, geoms)
+                except Exception as e:                # GeoJSON is still delivered
+                    print(f"[package] {base}: shapefile skipped ({type(e).__name__}: {e})", file=sys.stderr)
+                    shp_note = ["not included this time (the layer could not be converted); use the GeoJSON"]
+                files = [(f"{base}.geojson", f"all {len(rows)} features with their attributes (WGS 84, EPSG:4326)"),
+                         ("shapefile/", "the same features as an ESRI Shapefile: " + "; ".join(shp_note)
+                          + ". Field names are cut to 10 characters; full names are in the GeoJSON")]
+            else:
+                meta = dict(meta, dataFormat="Excel", rowCount=len(rows))
+                zf.writestr(f"{base}.xlsx", build_xlsx(data, meta))
+                files = [(f"{base}.xlsx", f"{len(rows)} rows: sheet *Data* (the rows) and sheet *Metadata*")]
         zf.writestr("metadata.json", json.dumps(meta, indent=2, ensure_ascii=False, default=str))
-        zf.writestr("README.txt", "\n".join([
-            f"{meta['title']}",
-            f"{INSTITUTION} - {PORTAL}",
-            "",
-            f"{base}.geojson      all {len(rows)} features with their attributes (WGS 84, EPSG:4326)",
-            "shapefile/           the same features as an ESRI Shapefile:",
-            *[f"                     {s}" for s in shp_note],
-            "                     (Shapefile field names are cut to 10 characters; full names are in the GeoJSON)",
-            "metadata.json        catalogue metadata: description, owners, columns, tags, citation",
-            "",
-            "How to cite:",
-            meta["citation"],
-            "",
-            "Terms: cite the source; do not redistribute without permission from the Rwanda Space Agency.",
-        ]))
+        zf.writestr("README.md", _readme(meta, files, request))
     return buf.getvalue()
+
+
+def build_unavailable(table, *, title, url, request=None, fqn=None):
+    """When the data can't be read (source offline, layer not linked yet): a zip with the
+    metadata, the API token and a note, so the download never ends on an error page."""
+    meta = build_metadata(table or {"name": (fqn or "dataset").split(".")[-1], "fullyQualifiedName": fqn},
+                          title=title, url=url, request=request)
+    meta["dataIncluded"] = False
+    base = safe_name(meta.get("name") or "dataset")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("metadata.json", json.dumps(meta, indent=2, ensure_ascii=False, default=str))
+        zf.writestr("README.md", _readme(meta, [], request, notice=[
+            "The data of this dataset could not be read from its source when this file was made. "
+            "The Rwanda Space Agency team has been told. Download it again later from **My data access** "
+            "on the portal; your access stays valid until the date in `metadata.json`."]))
+    return f"{base}.zip", "application/zip", buf.getvalue()
 
 
 # ------------------------------------------------------------------ entry point
 def build(table, *, title, url, request=None):
-    """Returns (filename, media_type, bytes)."""
+    """Returns (filename, media_type, bytes): always a zip with the data, metadata.json and README.md."""
     data = read_dataset(table)
     meta = build_metadata(table, title=title, url=url, request=request)
     base = safe_name(table.get("name") or "dataset")
-    if data["geometries"] is None:
-        return f"{base}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", build_xlsx(data, meta)
-    return f"{base}.zip", "application/zip", build_zip(data, meta)
+    return f"{base}.zip", "application/zip", build_zip(data, meta, request)

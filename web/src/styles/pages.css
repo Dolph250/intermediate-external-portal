@@ -105,6 +105,17 @@
 .profile-card p { margin: 0 0 8px; }
 .page > .tabs + .tab-panel { background: var(--surface); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 18px 18px; }
 .token-cell { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.token-panel { margin: 18px 0; padding: 18px 20px; border: 1px solid var(--border, #d9e1e8); border-radius: 12px; background: var(--surface, #fff); }
+.token-panel .sub-title { margin-top: 0; }
+.token-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0 4px; }
+.token-box code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: 8px; background: rgba(0, 157, 215, .08);
+  font-size: 13px; overflow-wrap: anywhere; }
+.token-sub { margin: 18px 0 8px; font-size: 15px; }
+.token-files { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.token-files li { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: 8px; background: rgba(127, 127, 127, .06); }
+.token-pick { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 14px; }
+.token-pick select { max-width: 100%; }
 .sub-title { margin-top: 26px; }
 
 /* ===== about ===== */
@@ -255,3 +266,5 @@
 .desc-list dd { margin: 2px 0 0; color: var(--ink); }
 .desc-callout { margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(247, 148, 29, .1);
   border: 1px solid rgba(247, 148, 29, .3); color: var(--ink-2); }
+
+.desc-bullets { margin: 0; padding-left: 20px; color: var(--ink-2); display: grid; gap: 4px; }

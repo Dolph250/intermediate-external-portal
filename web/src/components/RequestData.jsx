@@ -12,7 +12,9 @@ import { submitDataRequest } from '../services/api'
 // and an RSA admin approves it on the Data access page, choosing the dataset(s) to send. An approved request emails a private
 // download link valid for 30 days (Excel for tables; zip with GeoJSON + Shapefile +
 // metadata.json for map layers). Revoking it disables the link and emails the requester.
-export default function RequestDataButton({ className = 'btn btn-light', preselect, children }) {
+// preselect: attach that dataset to the request (dataset page only). openKey: which button
+// reopens after sign-in when several are on one page (the home slides); attaches nothing.
+export default function RequestDataButton({ className = 'btn btn-light', preselect, openKey, children }) {
   const { user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -21,7 +23,8 @@ export default function RequestDataButton({ className = 'btn btn-light', presele
 
   // Back from sign-in with ?request=1 (or ?request=<dataset>): open the form straight away.
   useEffect(() => {
-    if (user && params.get('request')) {
+    const want = params.get('request')
+    if (user && want && want === (openKey || preselect || '1')) {
       setOpen(true)
       const next = new URLSearchParams(params); next.delete('request'); setParams(next, { replace: true })
     }
@@ -29,7 +32,7 @@ export default function RequestDataButton({ className = 'btn btn-light', presele
 
   const start = () => {
     if (user) return setOpen(true)
-    const back = `${location.pathname}?request=${encodeURIComponent(preselect || '1')}`
+    const back = `${location.pathname}?request=${encodeURIComponent(openKey || preselect || '1')}`
     navigate(`/signin?reason=request&next=${encodeURIComponent(back)}`)
   }
   return (
@@ -58,14 +61,21 @@ function RequestDataModal({ preselect, onClose }) {
   const [done, setDone] = useState(null)
   const upd = (k) => (e) => setF({ ...f, [k]: e.target.value })
 
+  // Runs once when the form opens. onClose is read through a ref: the page behind can
+  // re-render (the home slider moves every few seconds) and that must not move the cursor.
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     first.current?.focus()
-    const esc = (e) => { if (e.key === 'Escape') onClose() }
+    const esc = (e) => { if (e.key === 'Escape') closeRef.current() }
     window.addEventListener('keydown', esc)
-    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', esc) }
-  }, [onClose])
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', esc)
+    }
+  }, [])
 
   const submit = async (e) => {
     e.preventDefault(); e.stopPropagation(); setErr(null)
@@ -87,7 +97,7 @@ function RequestDataModal({ preselect, onClose }) {
           <span className="modal-icon"><Icon name="download" size={20} /></span>
           <div>
             <h2 id="rq-title">Request data</h2>
-            <p className="muted">The Rwanda Space Agency reviews every request. If approved, you get a download link by email, valid for 30 days.</p>
+            <p className="muted">The Rwanda Space Agency reviews every request. You get an email when it is approved; then sign in to download the data or get your API token (valid 30 days).</p>
           </div>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </header>
@@ -96,7 +106,9 @@ function RequestDataModal({ preselect, onClose }) {
           <div className="modal-body rq-done">
             <span className="rq-done-icon"><Icon name="check" size={28} /></span>
             <h3>Request sent</h3>
-            <p>Reference <b>{done.reference}</b>. We emailed a receipt to <b>{f.email}</b>.</p>
+            <p>Reference <b>{done.reference}</b>. {done.emailed?.sent
+              ? <>We emailed a receipt to <b>{f.email}</b>.</>
+              : <>Your request is saved. (The receipt email could not be sent right now; nothing else is needed from you.)</>}</p>
             <p className="rq-asked">“{done.dataRequested}”</p>
             <p className="muted">Follow its status in <Link to="/profile?tab=access" onClick={onClose}>My data access</Link>.</p>
             <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
@@ -109,10 +121,10 @@ function RequestDataModal({ preselect, onClose }) {
               <label>Last name *<input required value={f.lastName} onChange={upd('lastName')} autoComplete="family-name" /></label>
             </div>
             <div className="form-row">
-              <label>Email *<input type="email" value={f.email} readOnly className="readonly" title="The download link is sent to your account email" /></label>
+              <label>Email *<input type="email" value={f.email} readOnly className="readonly" title="Emails about this request go to your account email" /></label>
               <label>Phone number *<input type="tel" required value={f.phone} onChange={upd('phone')} autoComplete="tel" placeholder="+250 788 123 456" /></label>
             </div>
-            <p className="hint">The download link is sent to your account email.</p>
+            <p className="hint">Emails about this request go to your account email.</p>
 
             <h3 className="rq-section">Institution</h3>
             <div className="form-row">
@@ -132,8 +144,9 @@ function RequestDataModal({ preselect, onClose }) {
             <p className="hint">{f.reason.trim().length < 20 ? `At least 20 characters (${f.reason.trim().length}/20)` : `${f.reason.length}/2000`}</p>
 
             <div className="rq-note"><Icon name="layers" size={16} />
-              <span>Tables arrive as an Excel file (a <b>Data</b> sheet and a <b>Metadata</b> sheet). Map layers arrive as a zip
-                with <b>GeoJSON</b>, <b>Shapefile</b> and <b>metadata.json</b>.</span></div>
+              <span>Tables arrive as an Excel file (a <b>Data</b> sheet and a <b>Metadata</b> sheet). Map layers arrive
+                with <b>GeoJSON</b> and <b>Shapefile</b>; images (rasters) as <b>GeoTIFF</b>. Every download also has
+                <b>metadata.json</b> and a <b>README</b>.</span></div>
 
             {err && <p className="alert error">{err}</p>}
             <div className="modal-actions">
