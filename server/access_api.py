@@ -161,16 +161,20 @@ def pg_connect(fqn=None):
     except ImportError:
         raise HTTPException(500, "No PostgreSQL driver could be loaded. Run: pip install pg8000")
     except Exception as first:
-        alt = dict(pg, host=PG["host"], port=PG["port"])
-        if (alt["host"], int(alt["port"])) == (pg["host"], int(pg["port"])):
-            raise
-        try:
-            conn = pgdb.connect(alt, readonly=True, timeout=20)
-        except Exception:
-            raise first
-        print(f"[data] {pg['host']}:{pg['port']} (from OpenMetadata) not reachable; used "
-              f"{alt['host']}:{alt['port']} instead", file=sys.stderr)
-        return conn
+        tried, last = {(pg["host"], int(pg["port"]))}, first
+        for host, port in ((PG["host"], PG["port"]), (PG["host"], pg["port"]), ("localhost", pg["port"])):
+            if (host, int(port)) in tried:
+                continue
+            tried.add((host, int(port)))
+            try:
+                conn = pgdb.connect(dict(pg, host=host, port=int(port)), readonly=True, timeout=20)
+            except Exception as e:
+                last = e
+                continue
+            print(f"[data] {pg['host']}:{pg['port']} (from OpenMetadata) not reachable; used "
+                  f"{host}:{port} instead", file=sys.stderr)
+            return conn
+        raise last
 
 
 def diagnose(conn, fqn, schema, name):
@@ -653,7 +657,7 @@ def read_postgis(table_name, limit, offset, schema="public", fqn=None):
             cur.execute("SET statement_timeout = 30000")
             cur.execute("""SELECT column_name FROM information_schema.columns
                            WHERE table_schema=%s AND table_name=%s
-                             AND udt_name NOT IN ('geometry','geography')
+                             AND udt_name NOT IN ('geometry','geography','raster')
                            ORDER BY ordinal_position""", (schema, table_name))
             cols = [c[0] for c in cur.fetchall()]
             if not cols:
@@ -818,7 +822,7 @@ def email_status():
 def package_one(token: str, n: int):
     """One dataset of an approved data request (the approval email has one link per dataset):
     a zip with the data (Excel for tables; GeoJSON + Shapefile for map layers), metadata.json
-    and README.txt with the API token."""
+    and README.md with the API token."""
     db, r, refused = _package_request(token)
     if refused:
         return refused
