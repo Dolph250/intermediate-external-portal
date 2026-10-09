@@ -405,7 +405,8 @@
         "label": "JupyterLab",
         "version": "4.6.4"
       }
-    }
+    },
+    "exposeAppInBrowser": true
   },
   "jupyter-lite-schema-version": 0
 }

@@ -363,7 +363,7 @@ def _run_postgis(sql):
 
 
 # --- exported layer files -> SQLite -----------------------------------------
-_sq = {"conn": None, "tables": {}}
+_sq = {"conn": None, "tables": {}, "broken": {}}
 _sq_lock = threading.Lock()
 R_EARTH = 6371.0088
 
@@ -435,8 +435,19 @@ def _sqlite_for(names):
             mtime = path.stat().st_mtime
             if _sq["tables"].get(name) == mtime:
                 continue
-            with gzip.open(path, "rt", encoding="utf-8") as fh:
-                feats = json.load(fh).get("features", [])
+            try:
+                with gzip.open(path, "rt", encoding="utf-8") as fh:
+                    text = fh.read()
+                try:
+                    feats = json.loads(text).get("features", [])
+                except ValueError:
+                    # exporters sometimes write nan / None; Python's JSON reader wants NaN / null
+                    feats = json.loads(re.sub(r"(?<=[:\[,])\s*(nan|None|undefined)\s*(?=[,\]}])", " null", text)).get("features", [])
+            except (OSError, ValueError, EOFError) as e:
+                _sq["broken"][name] = (mtime, f"{type(e).__name__}: {e}")
+                print(f"[assistant] layer file {path} cannot be read ({e}); re-export it with export_layers.py")
+                continue
+            _sq["broken"].pop(name, None)
             cols = []
             for f in feats[:500]:
                 cols += [k for k in (f.get("properties") or {}) if k not in cols and not k.startswith("_")]
@@ -461,8 +472,22 @@ def _sqlite_for(names):
         return conn
 
 
+def broken_layers():
+    """Exported layer files that could not be read (still the same file on disk)."""
+    out = {}
+    for name, (mtime, why) in list(_sq["broken"].items()):
+        p = DATA / f"{name}.geojson.gz"
+        if p.exists() and p.stat().st_mtime == mtime:
+            out[name] = why
+    return out
+
+
 def _run_sqlite(sql, names):
     conn = _sqlite_for(names)
+    bad = [n for n in names if n in broken_layers()]
+    if bad:
+        raise ValueError(f"the exported layer file of {', '.join(bad)} on this server is damaged and cannot be read "
+                         f"- use another table, or ask an admin to re-export it")
     with _sq_lock:
         started = time.time()
         conn.set_progress_handler(lambda: 1 if time.time() - started > 20 else 0, 20000)
@@ -710,7 +735,8 @@ def ask(request: Request, body: dict = Body(...)):
     eng = engine()
     tables = catalogue()
     if eng == "files":
-        tables = [t for t in tables if (DATA / f"{t['name']}.geojson.gz").exists()]
+        bad = broken_layers()
+        tables = [t for t in tables if (DATA / f"{t['name']}.geojson.gz").exists() and t["name"] not in bad]
     if not tables:
         raise HTTPException(503, "The catalogue could not be read, so there is nothing to query yet.")
     k = 6 if chain[0]["kind"] == "gpt" else 3

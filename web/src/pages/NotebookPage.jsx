@@ -23,7 +23,7 @@ export default function NotebookPage() {
     if (!user) return
     getDataset(fqn).then((d) => setTitle(d.title)).catch(() => {})
     getMyAccess()
-      .then((r) => setAccess(r.requests.find((x) => x.dataset === fqn && x.token) || null))
+      .then((r) => setAccess(r.requests.find((x) => x.token && (x.dataset === fqn || (x.datasets || []).includes(fqn))) || null))
       .catch(() => setAccess(null))
   }, [user, fqn])
 
@@ -34,6 +34,7 @@ export default function NotebookPage() {
     ;(async () => {
       const win = frame.current.contentWindow
       let app
+      // jupyter-lite.json sets exposeAppInBrowser, so JupyterLite publishes itself as window.jupyterapp
       for (let i = 0; i < 600 && !(app = win.jupyterapp); i++) await sleep(100)
       if (!app) return setStatus('Jupyter did not start. Please reload the page.')
       await app.restored
@@ -50,7 +51,18 @@ export default function NotebookPage() {
       } catch {
         await contents.save(path, { type: 'notebook', format: 'json', content: buildNotebook(fqn, access.token, title) })
       }
-      await app.commands.execute('docmanager:open', { path, factory: 'Notebook' })
+      const panel = await app.commands.execute('docmanager:open', { path, factory: 'Notebook' })
+      // Run every cell straight away, so the table, charts and map appear without pressing anything
+      setStatus('Loading Python and the data… (first time ~30 s)')
+      try {
+        await panel?.context?.ready
+        await panel?.sessionContext?.ready
+        if (cancelled) return
+        app.shell.activateById(panel.id)
+        await app.commands.execute('notebook:run-all-cells')
+      } catch (e) {
+        console.warn('[notebook] could not run the cells', e)
+      }
       setStatus(null)
     })()
     return () => { cancelled = true }
