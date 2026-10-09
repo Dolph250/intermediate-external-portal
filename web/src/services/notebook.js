@@ -51,13 +51,15 @@ export function buildNotebook(fqn, token, title) {
 `# ${title}
 Source: Rwanda Space Agency GeoHub, \`${fqn}\`.
 
-Run the cells with **Shift + Enter** (or Run → Run All Cells). Edit anything; your notebook is saved in this browser.`),
+The cells run by themselves when this notebook opens: the first rows, a summary, a chart and a map. Run a cell again with **Shift + Enter**. Edit anything; your notebook is saved in this browser.`),
 
       connectionCell(fqn, token),
 
       code(
-`df = await load_data()
-df.head()`),
+`# The data, read with your token (runs automatically when the notebook opens)
+df = await load_data()
+print(f"{len(df):,} rows x {len(df.columns)} columns")
+df.head(20)`),
 
       code(`df.describe(include="all").T`),
 
