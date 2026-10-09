@@ -93,7 +93,7 @@ app = FastAPI(title="GeoHub Assistant", version="2.0.0",
                           "Llama/Qwen fallback, read-only SQL, charts, tables and map features.")
 app.add_middleware(CORSMiddleware,
                    allow_origins=[o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()],
-                   allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
+                   allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["*"])
 
 
 # =================================================================== models
@@ -799,6 +799,58 @@ def history(session: str, limit: int = 30):
     return {"session": session, "turns": turns, "stored": bool(HISTORY_DB)}
 
 
+def _staff(request, admin=False):
+    """The signed-in GeoHub account (same sign-in as the portal), or 401 / 403."""
+    try:
+        import auth_api
+    except Exception:                                    # noqa: BLE001
+        raise HTTPException(503, "GeoHub sign-in is not available on this server.")
+    u = auth_api.session_from_environ({
+        "HTTP_X_GEOHUB_SESSION": request.headers.get("x-geohub-session") or "",
+        "HTTP_COOKIE": request.headers.get("cookie") or "", "QUERY_STRING": ""})
+    if not u or u.get("disabled"):
+        raise HTTPException(401, "Sign in to GeoHub to see the chat history.")
+    if admin and not u.get("isAdmin"):
+        raise HTTPException(403, "Only a GeoHub admin can delete chat history.")
+    return u
+
+
+@app.get("/chats")
+def chats(request: Request, q: str = "", portal: str = "", status: str = "", limit: int = 10, offset: int = 0):
+    """Every saved question, newest first, for the GeoHub "Chat history" page (signed-in staff).
+    status: ok | error | fallback | liked | disliked"""
+    _staff(request)
+    if not HISTORY_DB:
+        return {"total": 0, "rows": [], "stored": False}
+    where, args = [], []
+    if q.strip():
+        where.append("(question ILIKE %s OR answer ILIKE %s OR provider ILIKE %s)")
+        args += [f"%{q.strip()}%"] * 3
+    if portal in ("geohub", "public"):
+        where.append("portal = %s")
+        args.append(portal)
+    where.append({"ok": "error IS NULL", "error": "error IS NOT NULL", "fallback": "notice IS NOT NULL",
+                  "liked": "feedback = 1", "disliked": "feedback = -1"}.get(status, "TRUE"))
+    cond = " AND ".join(where)
+    total = _hist_run(f"SELECT count(*) FROM assistant_chats WHERE {cond}", tuple(args)) or (0,)
+    rows = _hist_run(
+        f"SELECT id, created_at, session_id, visitor, portal, question, had_image, model_choice, provider, notice, "
+        f"sql, row_count, answer, error, engine, secs, feedback FROM assistant_chats WHERE {cond} "
+        f"ORDER BY created_at DESC LIMIT %s OFFSET %s",
+        tuple(args) + (max(1, min(limit, 200)), max(0, offset)), fetch=True) or []
+    keys = ["id", "createdAt", "session", "visitor", "portal", "question", "hadImage", "modelChoice", "provider",
+            "notice", "sql", "rowCount", "answer", "error", "engine", "secs", "feedback"]
+    return {"total": total[0], "stored": True,
+            "rows": [dict(zip(keys, [r[0], r[1].isoformat() if hasattr(r[1], "isoformat") else r[1], *r[2:]])) for r in rows]}
+
+
+@app.delete("/chats/{chat_id}")
+def delete_chat(chat_id: int, request: Request):
+    _staff(request, admin=True)
+    _hist_run("DELETE FROM assistant_chats WHERE id = %s", (chat_id,))
+    return {"deleted": chat_id}
+
+
 @app.post("/feedback")
 def feedback(body: dict = Body(...)):
     """Thumbs up / down on one answer: {id, value: 1 | -1}."""
@@ -910,7 +962,17 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "init-db":       # python assistant_api.py init-db
         if not HISTORY_DB:
             raise SystemExit("Set ASSISTANT_DB_URL or PUBLIC_DB_URL (in ~/.geohub.env) first.")
-        _hist_conn().close()
+        conn = _hist_conn()
+        if "--grant" in sys.argv:                            # e.g. init-db --grant wheercwd (phpPgAdmin's user)
+            role = sys.argv[sys.argv.index("--grant") + 1]
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", role):
+                raise SystemExit("--grant needs a database user name")
+            cur = conn.cursor()
+            cur.execute(f'GRANT SELECT, INSERT, UPDATE, DELETE ON assistant_chats TO "{role}"')
+            cur.execute(f'GRANT USAGE, SELECT ON SEQUENCE assistant_chats_id_seq TO "{role}"')
+            cur.close()
+            print(f"{role} can now read and manage assistant_chats (e.g. in phpPgAdmin).")
+        conn.close()
         print("Table assistant_chats is ready.")
         raise SystemExit(0)
     import uvicorn
