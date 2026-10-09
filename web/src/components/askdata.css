@@ -125,3 +125,11 @@ body.askd-lock { overflow: hidden; }
   .askd-fab, .askd-pill { right: 16px; bottom: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .askd-typing span, .askd-dot { animation: none; } }
+
+.askd-vote { display: inline-flex; gap: 2px; margin-left: auto; }
+.askd-vote + .askd-badge { margin-left: 8px; }
+.askd-vote button { width: 26px; height: 26px; border-radius: 7px; border: 1px solid transparent; background: none; color: var(--askd-ink-3);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.askd-vote button:hover { border-color: var(--askd-line); color: var(--askd-ink); }
+.askd-vote button.on { color: #1F9D55; border-color: rgba(31, 157, 85, .4); background: rgba(31, 157, 85, .08); }
+.askd-vote button.on.bad { color: #C0392B; border-color: rgba(192, 57, 43, .4); background: rgba(192, 57, 43, .08); }

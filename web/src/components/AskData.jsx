@@ -8,12 +8,14 @@ import './askdata.css'
 // falling back to free Llama / Qwen models, and returns an answer, rows, a chart and map
 // features. This panel can be minimised, maximised, switch model and attach an image.
 //
-// props: ask({q, model, image, history}) -> Promise<reply>, models() -> Promise<{models}>,
-//        title, subtitle, suggestions, onMap(geojson, title) (optional: open the app's own map)
+// props: ask({q, model, image, history, session, portal}) -> Promise<reply>, models() -> Promise<{models}>,
+//        loadHistory(session) -> Promise<{turns}>, rate(id, value) (optional, chat history on the server),
+//        portal ('geohub' | 'public'), title, subtitle, suggestions, onMap(geojson, title) (optional)
 
 const STORE = 'geohub.askdata'
 const read = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} } }
 const write = (v) => { try { localStorage.setItem(STORE, JSON.stringify({ ...read(), ...v })) } catch { /* private mode */ } }
+const newSession = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 const I = {
   chat: 'M21 12a8 8 0 0 1-8 8H7l-4 3v-6.2A8 8 0 0 1 11 4h2a8 8 0 0 1 8 8Z M9 11h.01 M12 11h.01 M15 11h.01',
@@ -26,6 +28,8 @@ const I = {
   down: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
   map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z M9 4v14 M15 6v14',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13',
+  up: 'M7 11v9H4v-9h3Z M7 11l4-7a2 2 0 0 1 3 2l-1 4h5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7',
+  down2: 'M17 13V4h3v9h-3Z M17 13l-4 7a2 2 0 0 1-3-2l1-4H6a2 2 0 0 1-2-2.3l1.2-6A2 2 0 0 1 7.2 4H17',
 }
 const Svg = ({ d, size = 18 }) => (
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8"
@@ -210,9 +214,11 @@ function shrink(file) {
 }
 
 // ---------------------------------------------------------------- panel
-export default function AskData({ ask, models, title = 'Ask the data',
+export default function AskData({ ask, models, loadHistory, rate, portal = 'geohub', title = 'Ask the data',
   subtitle = 'Answers from the catalogued tables', suggestions = [], onMap }) {
   const saved = useMemo(read, [])
+  const [session, setSession] = useState(() => saved.session || newSession())
+  const [restored, setRestored] = useState(false)
   const [view, setView] = useState('closed')                 // closed | open | max | min
   const [model, setModel] = useState(saved.model || 'auto')
   const [options, setOptions] = useState(null)
@@ -227,6 +233,22 @@ export default function AskData({ ask, models, title = 'Ask the data',
   const big = view === 'max'
 
   useEffect(() => { if (view !== 'closed' && !options) models?.().then(setOptions).catch(() => setOptions({ models: [] })) }, [view, options, models])
+  useEffect(() => { write({ session }) }, [session])
+  // Reopen the last conversation (kept in the portal database) the first time the panel opens
+  useEffect(() => {
+    if (view === 'closed' || restored || !loadHistory) return
+    setRestored(true)
+    loadHistory(session).then(h => {
+      if (!h?.turns?.length) return
+      setTurns(t => t.length ? t : h.turns.flatMap(x => [{ me: true, text: x.q }, { ...x }]))
+    }).catch(() => {})
+  }, [view, restored, loadHistory, session])
+  const newChat = () => { setTurns([]); setSession(newSession()) }
+  const vote = (i, value) => {
+    setTurns(t => t.map((x, j) => (j === i ? { ...x, feedback: x.feedback === value ? null : value } : x)))
+    const id = turns[i]?.id
+    if (id && rate) rate(id, turns[i].feedback === value ? 0 : value).catch(() => {})
+  }
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [turns, busy, view])
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape' && view === 'max') setView('open') }
@@ -251,7 +273,7 @@ export default function AskData({ ask, models, title = 'Ask the data',
     setTurns(t => [...t, { me: true, text: question || 'What does this image show?', image: img }])
     const history = turns.filter(t => !t.me && !t.error).slice(-4).map(t => ({ q: t.q, sql: t.sql, answer: t.answer }))
     try {
-      const r = await ask({ q: question, model, image: img, history })
+      const r = await ask({ q: question, model, image: img, history, session, portal })
       setTurns(t => [...t, { ...r, q: question }])
       if (r.geojson?.features?.length && onMap && !big) onMap(r.geojson, r.title || question)
     } catch (e) {
@@ -341,6 +363,14 @@ export default function AskData({ ask, models, title = 'Ask the data',
                   <button type="button" className="askd-link" onClick={() => onMap(t.geojson, t.title || t.q)}>
                     <Svg d={I.map} size={14} /> Big map</button>)}
                 {t.sql && <details><summary>SQL</summary><code>{t.sql}</code></details>}
+                {t.id && rate && (
+                  <span className="askd-vote" role="group" aria-label="Was this answer right?">
+                    <button type="button" className={t.feedback === 1 ? 'on' : ''} onClick={() => vote(i, 1)}
+                            title="Right answer" aria-pressed={t.feedback === 1}><Svg d={I.up} size={14} /></button>
+                    <button type="button" className={t.feedback === -1 ? 'on bad' : ''} onClick={() => vote(i, -1)}
+                            title="Wrong or unhelpful answer" aria-pressed={t.feedback === -1}><Svg d={I.down2} size={14} /></button>
+                  </span>
+                )}
                 <span className="askd-badge" title={t.engine === 'files' ? 'Answered from the exported layers' : 'Answered from PostGIS'}>
                   {t.provider}{t.secs != null ? ` · ${t.secs}s` : ''}</span>
               </div>
@@ -352,7 +382,7 @@ export default function AskData({ ask, models, title = 'Ask the data',
 
         {turns.length > 0 && !busy && (
           <div className="askd-chips askd-chips-row">
-            <button type="button" onClick={() => setTurns([])} title="Start a new conversation"><Svg d={I.trash} size={14} /> New chat</button>
+            <button type="button" onClick={newChat} title="Start a new conversation"><Svg d={I.trash} size={14} /> New chat</button>
             {suggestions.slice(0, 3).map(s => <button type="button" key={s} onClick={() => send(s)}>{s}</button>)}
           </div>
         )}
