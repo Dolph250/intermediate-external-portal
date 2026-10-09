@@ -90,6 +90,16 @@ export async function askTheData(question) {
   return data
 }
 
+export async function askHistory(session) {
+  const res = await fetch(`${ASSISTANT}/history?session=${encodeURIComponent(session)}`)
+  if (!res.ok) throw new Error(`The assistant returned ${res.status}`)
+  return res.json()
+}
+
+export const askRate = (id, value) => fetch(`${ASSISTANT}/feedback`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, value }),
+})
+
 export async function askModels() {
   const res = await fetch(`${ASSISTANT}/models`)
   if (!res.ok) throw new Error(`The assistant returned ${res.status}`)
