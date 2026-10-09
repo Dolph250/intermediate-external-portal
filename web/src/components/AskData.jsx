@@ -28,6 +28,7 @@ const I = {
   down: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
   map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z M9 4v14 M15 6v14',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z M12 7v5l3 2',
   up: 'M7 11v9H4v-9h3Z M7 11l4-7a2 2 0 0 1 3 2l-1 4h5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7',
   down2: 'M17 13V4h3v9h-3Z M17 13l-4 7a2 2 0 0 1-3-2l1-4H6a2 2 0 0 1-2-2.3l1.2-6A2 2 0 0 1 7.2 4H17',
 }
@@ -219,6 +220,8 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
   const saved = useMemo(read, [])
   const [session, setSession] = useState(() => saved.session || newSession())
   const [restored, setRestored] = useState(false)
+  const [past, setPast] = useState(() => (Array.isArray(saved.sessions) ? saved.sessions : []))   // [{id, title, at}]
+  const [showPast, setShowPast] = useState(false)
   const [view, setView] = useState('closed')                 // closed | open | max | min
   const [model, setModel] = useState(saved.model || 'auto')
   const [options, setOptions] = useState(null)
@@ -243,7 +246,23 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
       setTurns(t => t.length ? t : h.turns.flatMap(x => [{ me: true, text: x.q }, { ...x }]))
     }).catch(() => {})
   }, [view, restored, loadHistory, session])
-  const newChat = () => { setTurns([]); setSession(newSession()) }
+  const newChat = () => { setTurns([]); setSession(newSession()); setShowPast(false) }
+  // this browser's earlier conversations (their questions and answers are on the server)
+  const remember = (title) => setPast(p => {
+    if (p.some(x => x.id === session)) return p
+    const next = [{ id: session, title: title.slice(0, 80), at: Date.now() }, ...p].slice(0, 30)
+    write({ sessions: next })
+    return next
+  })
+  const openPast = async (id) => {
+    setShowPast(false)
+    if (id === session) return
+    setSession(id); setTurns([])
+    try {
+      const h = await loadHistory?.(id)
+      setTurns((h?.turns || []).flatMap(x => [{ me: true, text: x.q }, { ...x }]))
+    } catch (e) { setTurns([{ error: `That conversation could not be loaded (${e.message}).` }]) }
+  }
   const vote = (i, value) => {
     setTurns(t => t.map((x, j) => (j === i ? { ...x, feedback: x.feedback === value ? null : value } : x)))
     const id = turns[i]?.id
@@ -271,6 +290,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
     const img = image
     setQ(''); setImage(null); setNote(null); setBusy(true)
     setTurns(t => [...t, { me: true, text: question || 'What does this image show?', image: img }])
+    remember(question || 'Image question')
     const history = turns.filter(t => !t.me && !t.error).slice(-4).map(t => ({ q: t.q, sql: t.sql, answer: t.answer }))
     try {
       const r = await ask({ q: question, model, image: img, history, session, portal })
@@ -322,6 +342,10 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
             </select>
           </label>
           <div className="askd-tools">
+            {loadHistory && (
+              <button type="button" onClick={() => setShowPast(v => !v)} title="Earlier conversations" aria-label="Earlier conversations"
+                      aria-expanded={showPast} className={showPast ? 'on' : ''}><Svg d={I.clock} /></button>
+            )}
             <button type="button" onClick={() => setView('min')} title="Minimise" aria-label="Minimise"><Svg d={I.min} /></button>
             <button type="button" onClick={() => openAs(big ? 'open' : 'max')} title={big ? 'Restore size' : 'Maximise'}
                     aria-label={big ? 'Restore size' : 'Maximise'}><Svg d={big ? I.restore : I.max} /></button>
@@ -329,6 +353,17 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
           </div>
         </header>
         {(() => { const m = avail.find(x => x.id === model); return m?.detail && <p className="askd-modelnote">{m.detail}</p> })()}
+
+        {showPast && (
+          <div className="askd-past" role="dialog" aria-label="Earlier conversations">
+            <div className="askd-past-head"><b>Earlier conversations</b>
+              <button type="button" className="askd-link" onClick={newChat}>+ New chat</button></div>
+            {past.length === 0 && <p className="muted">No earlier conversations in this browser yet.</p>}
+            <ul>{past.map(p => (
+              <li key={p.id}><button type="button" className={p.id === session ? 'on' : ''} onClick={() => openPast(p.id)}>
+                <span>{p.title}</span><em>{new Date(p.at).toLocaleString()}</em></button></li>))}</ul>
+          </div>
+        )}
 
         <div className="askd-body">
           {!turns.length && (

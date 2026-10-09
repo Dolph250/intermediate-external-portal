@@ -133,3 +133,15 @@ body.askd-lock { overflow: hidden; }
 .askd-vote button:hover { border-color: var(--askd-line); color: var(--askd-ink); }
 .askd-vote button.on { color: #1F9D55; border-color: rgba(31, 157, 85, .4); background: rgba(31, 157, 85, .08); }
 .askd-vote button.on.bad { color: #C0392B; border-color: rgba(192, 57, 43, .4); background: rgba(192, 57, 43, .08); }
+
+.askd-tools button.on { background: rgba(255, 255, 255, .22); }
+.askd-past { border-bottom: 1px solid var(--askd-line); background: var(--askd-bg); max-height: 45%; overflow-y: auto; padding: 10px 14px; }
+.askd-past-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.askd-past ul { list-style: none; margin: 0; padding: 0; }
+.askd-past li button { width: 100%; display: flex; justify-content: space-between; gap: 12px; text-align: left; border: 0; background: none;
+  color: var(--askd-ink); padding: 8px 8px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13.5px; }
+.askd-past li button:hover { background: var(--askd-soft); }
+.askd-past li button.on { background: rgba(0, 157, 215, .1); }
+.askd-past li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askd-past li em { font-style: normal; color: var(--askd-ink-3); font-size: 12px; white-space: nowrap; }
+.askd-past .muted { margin: 4px 0; color: var(--askd-ink-3); font-size: 13px; }
