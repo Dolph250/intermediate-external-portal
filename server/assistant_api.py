@@ -247,7 +247,7 @@ def catalogue():
     for schema in SCHEMAS:
         after = None
         while True:
-            params = {"databaseSchema": schema, "limit": 100, "fields": "columns,tags"}
+            params = {"databaseSchema": schema, "limit": 100, "fields": "columns,tags,extension"}
             if after:
                 params["after"] = after
             try:
@@ -262,6 +262,10 @@ def catalogue():
                 tags = [g.get("tagFQN", "") for g in t.get("tags") or []]
                 if any(x.startswith("Tier.Tier1") or x.endswith(".Sensitive") for x in tags):
                     continue
+                ready = (t.get("extension") or {}).get(os.environ.get("READY_PROPERTY", "isReady"))
+                ready = ready[0] if isinstance(ready, list) and ready else ready
+                if ready is False or str(ready).strip().lower() in {"no", "false", "0", "n", "not ready", "draft"}:
+                    continue                         # isReady = No: not published, not answered about
                 # columns tagged Sensitive (PII.Sensitive, ...) are not shown to the model nor returned
                 hidden = {c["name"] for c in t.get("columns") or []
                           if any((g.get("tagFQN") or "").endswith(".Sensitive") for g in c.get("tags") or [])}

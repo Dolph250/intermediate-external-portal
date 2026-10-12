@@ -477,6 +477,37 @@ def is_sensitive_tag(fqn):
     return bool(fqn) and (fqn in SENSITIVE_TAGS or fqn.endswith(".Sensitive"))
 
 
+# "isReady" custom property: a dataset is published only when it is ready. Not filled in
+# counts as ready (the default is Yes); No / False / 0 keeps it off the public portal.
+READY_PROPERTY = os.environ.get("READY_PROPERTY", "isReady")
+NOT_READY = {"no", "false", "0", "n", "not ready", "notready", "draft"}
+
+
+def is_ready(ext):
+    v = (ext or {}).get(READY_PROPERTY)
+    if isinstance(v, list):
+        v = v[0] if v else None
+    if v is None or v == "":
+        return True
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() not in NOT_READY
+
+
+def is_sensitive_table(table):
+    """The whole dataset is tagged Sensitive (PII.Sensitive or any *.Sensitive tag)."""
+    return any(is_sensitive_tag(g.get("tagFQN", "")) for g in (table or {}).get("tags") or [])
+
+
+def publicly_hidden(table):
+    """Why a dataset must never appear on the public portal, or None when it may."""
+    if is_sensitive_table(table):
+        return "sensitive"
+    if not is_ready((table or {}).get("extension")):
+        return "not ready"
+    return None
+
+
 def hidden_columns(table):
     """Names of the table's columns tagged Sensitive."""
     return {c["name"] for c in (table or {}).get("columns") or []
