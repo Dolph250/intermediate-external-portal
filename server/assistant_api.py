@@ -38,7 +38,8 @@ Data
     that cannot reach the database.
 
 Catalogue: OM_URL (…/api/v1), OM_TOKEN, ASSISTANT_SCHEMAS (default OM_SCHEMA / PUBLIC_SCHEMAS /
-rsa_gisdb.gisdb.public). Tier1 and *.Sensitive tables are never queried.
+rsa_gisdb.gisdb.public). Tier1 tables and anything labelled Sensitive, Classified,
+Confidential or Restricted are never queried.
 Limits: ASSISTANT_RATE_PER_HOUR (default 40 questions per visitor), ASSISTANT_MAX_ROWS (500).
 
 Run locally:  python assistant_api.py          (port 8000, what the portals call by default)
@@ -238,6 +239,15 @@ def _plain(text, limit=None):
     return t[:limit].rstrip() + "…" if limit and len(t) > limit else t
 
 
+_HIDDEN = {t.strip().lower() for t in os.environ.get(
+    "PUBLIC_HIDDEN_LABELS", "Sensitive,Classified,Confidential,Restricted").split(",") if t.strip()}
+
+
+def _hidden_tag(fqn):
+    """Sensitive / Classified / Confidential / Restricted (any classification): never answered about."""
+    return bool(fqn) and fqn.rsplit(".", 1)[-1].lower() in _HIDDEN
+
+
 def catalogue():
     """Catalogued tables the assistant may query: name, title, description, columns."""
     with _cat_lock:
@@ -260,7 +270,7 @@ def catalogue():
                 break
             for t in page.get("data", []):
                 tags = [g.get("tagFQN", "") for g in t.get("tags") or []]
-                if any(x.startswith("Tier.Tier1") or x.endswith(".Sensitive") for x in tags):
+                if any(x.startswith("Tier.Tier1") or _hidden_tag(x) for x in tags):
                     continue
                 ready = (t.get("extension") or {}).get(os.environ.get("READY_PROPERTY", "isReady"))
                 ready = ready[0] if isinstance(ready, list) and ready else ready
@@ -268,7 +278,7 @@ def catalogue():
                     continue                         # isReady = No: not published, not answered about
                 # columns tagged Sensitive (PII.Sensitive, ...) are not shown to the model nor returned
                 hidden = {c["name"] for c in t.get("columns") or []
-                          if any((g.get("tagFQN") or "").endswith(".Sensitive") for g in c.get("tags") or [])}
+                          if any(_hidden_tag(g.get("tagFQN") or "") for g in c.get("tags") or [])}
                 cols = [{"name": c["name"], "type": (c.get("dataTypeDisplay") or c.get("dataType") or "").lower(),
                          "desc": _plain(c.get("description"), 110)} for c in t.get("columns") or []
                         if c["name"] not in hidden]
