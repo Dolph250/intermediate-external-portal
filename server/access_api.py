@@ -466,6 +466,38 @@ def log_use(db, request, path, rows):
 
 
 # ------------------------------------------------------------- catalogue
+# ------------------------------------------------------------------ sensitive columns
+# A column tagged PII.Sensitive (or any <classification>.Sensitive, or a tag listed in
+# PUBLIC_EXCLUDE_TAGS) never leaves this service: not in rows, CSV, GeoJSON, zip, data
+# packages, map pop-ups or the public portal's preview. GeoHub staff still see it in GeoHub.
+SENSITIVE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.Sensitive").split(",") if t.strip()}
+
+
+def is_sensitive_tag(fqn):
+    return bool(fqn) and (fqn in SENSITIVE_TAGS or fqn.endswith(".Sensitive"))
+
+
+def hidden_columns(table):
+    """Names of the table's columns tagged Sensitive."""
+    return {c["name"] for c in (table or {}).get("columns") or []
+            if any(is_sensitive_tag(t.get("tagFQN", "")) for t in c.get("tags") or [])}
+
+
+def without_hidden(table):
+    """The table entity without its Sensitive columns (for metadata files and READMEs)."""
+    hide = hidden_columns(table)
+    if not hide:
+        return table
+    return dict(table, columns=[c for c in table.get("columns") or [] if c["name"] not in hide])
+
+
+def drop_columns(cols, rows, hide):
+    if not hide:
+        return cols, rows
+    keep = [i for i, c in enumerate(cols) if c not in hide]
+    return [cols[i] for i in keep], [[r[i] for i in keep] for r in rows]
+
+
 def om_table(fqn):
     r = requests.get(f"{OM}/tables/name/{fqn}", timeout=30,
                      headers={"Authorization": f"Bearer {OM_TOKEN}"},
@@ -812,11 +844,22 @@ def read_geojson(table, limit, round_to=None, fields=None):
         else:
             raise HTTPException(503, f"The map layer of {table['name']} is not available on this server yet. "
                                      "Ask a GeoHub admin to export it (export_layers.py).")
+    hide = hidden_columns(table)
+    if hide:
+        fields = [f for f in (fields if fields is not None else
+                              {k for f in feats[:500] for k in (f.get("properties") or {})}) if f not in hide]
     return _shape_features(feats, round_to, fields), total
 
 
 def fetch(fqn, limit, offset):
+    """Rows of a catalogued table, without its Sensitive columns: (columns, rows, total)."""
     table = om_table(fqn)
+    cols, rows, total = _fetch_raw(table, fqn, limit, offset)
+    cols, rows = drop_columns(cols, rows, hidden_columns(table))
+    return cols, rows, total
+
+
+def _fetch_raw(table, fqn, limit, offset):
     item = (table.get("extension") or {}).get("agolItemId")
     if item:
         return read_agol(item, limit, offset)
@@ -904,7 +947,7 @@ def download_zip(fqn: str, token: str = Query(...)):
         try:
             feats, total = read_geojson(table, MAX_ROWS)
             body, file_name, records = dataset_package.build_zip(
-                table, "geojson", features=feats, total=total, req=req, max_rows=MAX_ROWS)
+                without_hidden(table), "geojson", features=feats, total=total, req=req, max_rows=MAX_ROWS)
         except HTTPException as e:
             if e.status_code not in (404, 503):
                 raise
@@ -913,7 +956,7 @@ def download_zip(fqn: str, token: str = Query(...)):
     if fmt == "csv":
         cols, rows, total = fetch(fqn, MAX_ROWS, 0)
         body, file_name, records = dataset_package.build_zip(
-            table, "csv", cols=cols, rows=rows, total=total, req=req, note=note, max_rows=MAX_ROWS)
+            without_hidden(table), "csv", cols=cols, rows=rows, total=total, req=req, note=note, max_rows=MAX_ROWS)
     log_use(db, req, f"/data/{fqn}/download.zip", records)
     return Response(body, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{file_name}"'})

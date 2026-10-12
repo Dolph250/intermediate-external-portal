@@ -177,7 +177,7 @@ function downloadCsv(cols, rows, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000)
 }
 
-function Rows({ cols, rows, big }) {
+function Rows({ cols, rows, total, big }) {
   const [all, setAll] = useState(false)
   const limit = all ? rows.length : big ? 25 : 8
   return (
@@ -191,6 +191,7 @@ function Rows({ cols, rows, big }) {
       {rows.length > limit && (
         <button type="button" className="askd-link" onClick={() => setAll(true)}>Show all {rows.length} rows</button>
       )}
+      {total > rows.length && <p className="askd-more">First {rows.length} of {fmt(total)} rows - ask a narrower question for the rest.</p>}
     </div>
   )
 }
@@ -389,7 +390,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
               <div className="askd-answer"><Text text={t.answer} /></div>
               {t.chart && <Chart spec={t.chart} big={big} />}
               {t.geojson?.features?.length > 0 && <MiniMap geojson={t.geojson} big={big} />}
-              {t.rows?.length > 0 && <Rows cols={t.columns} rows={t.rows} big={big} />}
+              {t.rows?.length > 0 && t.columns?.length > 0 && <Rows cols={t.columns} rows={t.rows} total={t.totalRows} big={big} />}
               <div className="askd-meta">
                 {t.rows?.length > 0 && (
                   <button type="button" className="askd-link" onClick={() => downloadCsv(t.columns, t.rows, t.title || t.q)}>

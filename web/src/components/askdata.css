@@ -145,3 +145,5 @@ body.askd-lock { overflow: hidden; }
 .askd-past li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .askd-past li em { font-style: normal; color: var(--askd-ink-3); font-size: 12px; white-space: nowrap; }
 .askd-past .muted { margin: 4px 0; color: var(--askd-ink-3); font-size: 13px; }
+
+.askd-more { margin: 4px 0 0; font-size: 12px; opacity: .75; }

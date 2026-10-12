@@ -262,11 +262,15 @@ def catalogue():
                 tags = [g.get("tagFQN", "") for g in t.get("tags") or []]
                 if any(x.startswith("Tier.Tier1") or x.endswith(".Sensitive") for x in tags):
                     continue
+                # columns tagged Sensitive (PII.Sensitive, ...) are not shown to the model nor returned
+                hidden = {c["name"] for c in t.get("columns") or []
+                          if any((g.get("tagFQN") or "").endswith(".Sensitive") for g in c.get("tags") or [])}
                 cols = [{"name": c["name"], "type": (c.get("dataTypeDisplay") or c.get("dataType") or "").lower(),
-                         "desc": _plain(c.get("description"), 110)} for c in t.get("columns") or []]
+                         "desc": _plain(c.get("description"), 110)} for c in t.get("columns") or []
+                        if c["name"] not in hidden]
                 out.append({"name": t["name"], "title": t.get("displayName") or t["name"],
                             "schema": t["fullyQualifiedName"].split(".")[-2],
-                            "desc": _plain(t.get("description"), 260), "columns": cols})
+                            "desc": _plain(t.get("description"), 260), "columns": cols, "hidden": hidden})
             after = (page.get("paging") or {}).get("after")
             if not after:
                 break
@@ -347,17 +351,21 @@ def engine():
     return name
 
 
-def _run_postgis(sql):
+def _run_postgis(sql, limit=MAX_ROWS):
     import pgdb
     conn = pgdb.connect(_pg_cfg(), readonly=True, timeout=10)
     try:
         cur = conn.cursor()
         cur.execute("SET statement_timeout = 25000")
-        cur.execute(f"SELECT * FROM ({sql}) AS answer LIMIT {MAX_ROWS}")
+        total = None
+        cur.execute(f"SELECT * FROM ({sql}) AS answer LIMIT {int(limit)}")
         cols = [d[0] for d in cur.description]
         rows = cur.fetchall()
+        if len(rows) >= limit:                            # how many there are in all
+            cur.execute(f"SELECT count(*) FROM ({sql}) AS answer")
+            total = cur.fetchone()[0]
         cur.close()
-        return cols, [list(r) for r in rows]
+        return cols, [list(r) for r in rows], total if total is not None else len(rows)
     finally:
         conn.close()
 
@@ -482,7 +490,7 @@ def broken_layers():
     return out
 
 
-def _run_sqlite(sql, names):
+def _run_sqlite(sql, names, limit=MAX_ROWS):
     conn = _sqlite_for(names)
     bad = [n for n in names if n in broken_layers()]
     if bad:
@@ -492,9 +500,12 @@ def _run_sqlite(sql, names):
         started = time.time()
         conn.set_progress_handler(lambda: 1 if time.time() - started > 20 else 0, 20000)
         try:
-            cur = conn.execute(f"SELECT * FROM ({sql}) AS answer LIMIT {MAX_ROWS}")
+            cur = conn.execute(f"SELECT * FROM ({sql}) AS answer LIMIT {int(limit)}")
             cols = [d[0] for d in cur.description]
-            return cols, [list(r) for r in cur.fetchall()]
+            rows = [list(r) for r in cur.fetchall()]
+            if len(rows) >= limit:
+                return cols, rows, conn.execute(f"SELECT count(*) FROM ({sql}) AS answer").fetchone()[0]
+            return cols, rows, len(rows)
         finally:
             conn.set_progress_handler(None, 0)
 
@@ -636,9 +647,11 @@ Other catalogued tables (ask about them by name): {others}"""
 GEO = {
     "postgis": "- PostGIS: lengths in km = SUM(ST_Length(geom::geography))/1000; areas in km2 = ST_Area(geom::geography)/1e6; "
                "distances in m = ST_Distance(a.geom::geography, b.geom::geography).\n"
-               "- To show features on a map (\"show / where / map\"), also select ST_AsGeoJSON(<geometry column>) AS geojson.",
+               "- To show features on a map (\"show / where / map\"), also select ST_AsGeoJSON(<geometry column>) AS geojson, "
+               "together with 1-3 columns that describe each feature (name, district, type) - never only the geometry.",
     "files": "- SQLite: no spatial functions. Use _length_km for lengths, _area_km2 for areas, _lon/_lat for positions.\n"
-             "- To show features on a map (\"show / where / map\"), also select _geom AS geojson.",
+             "- To show features on a map (\"show / where / map\"), also select _geom AS geojson, "
+               "together with 1-3 columns that describe each feature (name, district, type) - never only the geometry.",
 }
 
 
@@ -661,7 +674,7 @@ def _messages(question, image, history, tables, others, eng):
     return msgs
 
 
-def _summary_messages(question, cols, rows, title):
+def _summary_messages(question, cols, rows, title, total=None):
     sample = [dict(zip(cols, r)) for r in rows[:60]]
     totals = {c: round(sum(_num(r[i]) or 0 for r in rows), 3) for i, c in enumerate(cols)
               if rows and all(_num(r[i]) is not None for r in rows if r[i] is not None)
@@ -672,7 +685,8 @@ def _summary_messages(question, cols, rows, title):
              "or rows there are and the total when it is a count or sum, then name the top items (and the lowest "
              "when comparing). Units where known. Do not describe or suggest charts, never mention SQL. "
              "If the result is empty, say that nothing matched and suggest a way to rephrase."},
-            {"role": "user", "content": f"Question: {question}\nResult: {len(rows)} rows (complete"
+            {"role": "user", "content": f"Question: {question}\nResult: {len(rows)} rows ("
+                                        f"{'complete' if not total or total <= len(rows) else f'the first {len(rows)} of {total} matching; say so'}"
                                         f"{', first 60 shown' if len(rows) > 60 else ''}), columns {cols}"
                                         f"{', title ' + title if title else ''}; column totals {totals}:\n"
                                         f"{json.dumps(sample, default=str)[:7000]}"}]
@@ -906,6 +920,7 @@ def ask(request: Request, body: dict = Body(...)):
     text, used, notes = _ask_models(chain, msgs, image=bool(image))
     plan = _json(text)
     sql, cols, rows, error = plan.get("sql"), [], [], None
+    total_rows = 0
 
     if sql:
         for attempt in range(2):                         # one retry with the database's error
@@ -916,7 +931,15 @@ def ask(request: Request, body: dict = Body(...)):
                         r"(?i)\b(top|first|last|largest|smallest|most|least|highest|lowest|\d+)\b", question):
                     safe = re.sub(r"(?is)\s+limit\s+\d+\s*(offset\s+\d+\s*)?$", "", safe)
                 names = [t["name"] for t in tables if re.search(rf'\b{re.escape(t["name"])}\b', safe, re.I)]
-                cols, rows = _run_postgis(safe) if eng == "postgis" else _run_sqlite(safe, names)
+                # a map answer may draw up to ASSISTANT_MAX_FEATURES features; tables stay at MAX_ROWS
+                limit = MAX_FEATURES if re.search(r"(?i)\bas\s+\"?geojson\b", safe) else MAX_ROWS
+                cols, rows, total_rows = (_run_postgis(safe, limit) if eng == "postgis"
+                                          else _run_sqlite(safe, names, limit))
+                # never return a Sensitive column, even if the query asked for it (SELECT *)
+                hide = set().union(*[t.get("hidden") or set() for t in tables if t["name"] in names]) if names else set()
+                if hide:
+                    keep = [i for i, c in enumerate(cols) if c not in hide]
+                    cols, rows = [cols[i] for i in keep], [[r[i] for i in keep] for r in rows]
                 sql, error = safe, None
                 break
             except Exception as e:                       # noqa: BLE001 - shown to the model, then the user
@@ -933,13 +956,21 @@ def ask(request: Request, body: dict = Body(...)):
                     break
 
     rows = [[_cell(v) for v in r] for r in rows]
+    if "_geom" in cols and "geojson" not in cols:       # SELECT * on a layer file: draw it instead of printing it
+        cols = ["geojson" if c == "_geom" else c for c in cols]
     cols, rows, geojson = _features(cols, rows)
     if sql and error:
         answer = f"I could not answer that from the data ({error}). Try naming the dataset or the place."
+    elif sql and geojson and not cols:
+        # only geometry came back: say what is on the map instead of asking the model about empty rows
+        n = len(geojson["features"])
+        what = plan.get("title") or "features"
+        answer = (f"The map shows {n:,} {what}" + (f" (the first {n:,} of {total_rows:,})" if total_rows > n else "")
+                  + ". Click a feature for its details, or ask for a breakdown, e.g. by district.")
     elif sql:
         try:
             answer, _, _ = _ask_models([used] + [p for p in chain if p is not used],
-                                       _summary_messages(question, cols, rows, plan.get("title")), json_mode=False)
+                                       _summary_messages(question, cols, rows, plan.get("title"), total_rows), json_mode=False)
         except HTTPException:
             answer = f"Found {len(rows)} row{'s' if len(rows) != 1 else ''}."
     else:
@@ -948,7 +979,7 @@ def ask(request: Request, body: dict = Body(...)):
     if notes and used["kind"] == "free" and choice != "llama":
         notice = f"{notes[0]}, so {used['label']} answered instead."
     reply = {"answer": answer.strip(), "title": plan.get("title"), "sql": sql if not error else sql,
-            "columns": cols, "rows": rows, "truncated": len(rows) >= MAX_ROWS,
+            "columns": cols, "rows": rows, "truncated": total_rows > len(rows), "totalRows": total_rows,
             "chart": _chart(plan.get("chart"), cols, rows) if rows else None, "geojson": geojson,
             "model": used["model"] if not image or not used.get("vision") else used["vision"],
             "provider": used["label"], "kind": used["kind"], "notice": notice, "error": error,
