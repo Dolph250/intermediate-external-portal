@@ -119,7 +119,7 @@ function Overview({ d }) {
       </ul>
       <dl className="facts">
         <div><dt>Owner</dt><dd>{d.owners.join(', ') || '—'}</dd></div>
-        <div><dt>Provider</dt><dd>{d.provider || d.owners[0] || '—'}</dd></div>
+        <div><dt>Provider</dt><dd>{d.provider || 'Not recorded yet'}</dd></div>
         <div><dt>Source system</dt><dd>{d.source || '—'}</dd></div>
         <div><dt>Columns</dt><dd>{d.columns}</dd></div>
         <div><dt>Access</dt><dd>{d.restricted ? 'Named approval required' : 'Free, after a short request'}</dd></div>

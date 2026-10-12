@@ -640,6 +640,9 @@ def build_zip(data, meta, request=None):
 def build_unavailable(table, *, title, url, request=None, fqn=None):
     """When the data can't be read (source offline, layer not linked yet): a zip with the
     metadata, the API token and a note, so the download never ends on an error page."""
+    if table:
+        import access_api as A
+        table = A.without_hidden(table)
     meta = build_metadata(table or {"name": (fqn or "dataset").split(".")[-1], "fullyQualifiedName": fqn},
                           title=title, url=url, request=request)
     meta["dataIncluded"] = False
@@ -658,6 +661,14 @@ def build_unavailable(table, *, title, url, request=None, fqn=None):
 def build(table, *, title, url, request=None):
     """Returns (filename, media_type, bytes): always a zip with the data, metadata.json and README.md."""
     data = read_dataset(table)
+    # Sensitive columns (PII.Sensitive, ...) never go into a package: not in the rows, not in the metadata
+    import access_api as A
+    hide = A.hidden_columns(table)
+    if hide:
+        keep = [i for i, c in enumerate(data["columns"]) if c not in hide]
+        data = dict(data, columns=[data["columns"][i] for i in keep],
+                    rows=[[r[i] for i in keep] for r in data["rows"]])
+        table = A.without_hidden(table)
     meta = build_metadata(table, title=title, url=url, request=request)
     base = safe_name(table.get("name") or "dataset")
     return f"{base}.zip", "application/zip", build_zip(data, meta, request)

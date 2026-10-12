@@ -445,6 +445,18 @@ def _theme(tags):
     return "Other"
 
 
+def _provider(ext):
+    """The institution that supplies the data: the dataProvider custom property (framework),
+    else the older provider property. Not the owner - that is who is accountable inside RSA."""
+    for key in ("dataProvider", "provider"):
+        v = (ext or {}).get(key)
+        if isinstance(v, list):
+            v = v[0] if v else None
+        if v and _plain(str(v)):
+            return _plain(str(v))
+    return None
+
+
 def _shape(t):
     tags = [g["tagFQN"] for g in t.get("tags") or []]
     service = (t.get("service") or {})
@@ -461,7 +473,7 @@ def _shape(t):
         "tier": next((x.split(".", 1)[1] for x in tags if x.startswith("Tier.")), None),
         "owners": [o.get("displayName") or o.get("name") for o in t.get("owners") or []],
         "source": service.get("displayName") or service.get("name"),
-        "columns": len(t.get("columns") or []),
+        "columns": len(t.get("columns") or []) - len(access.hidden_columns(t)),
         "updatedAt": t.get("updatedAt"),
         "restricted": any(x.startswith("Tier.Tier1") or x.endswith(".Sensitive") for x in tags),
         "arcgis": (service.get("name") or "").lower().startswith("arcgis"),
@@ -609,11 +621,14 @@ def dataset(fqn: str):
     t = _om(f"tables/name/{requests.utils.quote(row['fqn'], safe='')}",
             {"fields": "columns,tags,owners,extension"})
     detail = _with_stats([row])[0]
+    hide = access.hidden_columns(t)                   # columns tagged Sensitive are never shown
     detail["columnList"] = [{"name": c["name"], "type": c.get("dataTypeDisplay") or c.get("dataType"),
-                             "description": _plain(c.get("description"))} for c in t.get("columns") or []]
+                             "description": _plain(c.get("description"))}
+                            for c in t.get("columns") or [] if c["name"] not in hide]
+    detail["columns"] = len(detail["columnList"])
     detail["descriptionHtml"] = t.get("description") or ""
     detail["descriptionBlocks"] = _blocks(t.get("description"))
-    detail["provider"] = (t.get("extension") or {}).get("provider")
+    detail["provider"] = _provider(t.get("extension"))
     detail["arcgis"] = bool((t.get("extension") or {}).get("agolItemId"))
     detail["format"] = access.builtin_format(t)     # file type inside the download ZIP
     return detail
@@ -634,18 +649,20 @@ def sample(fqn: str):
         raise HTTPException(403, "Sample rows are not shown for restricted datasets.")
     path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
     try:
-        t = _om(path, {"fields": "columns,sampleData,profile"})
+        t = _om(path, {"fields": "columns,tags,sampleData,profile"})
     except Exception:                                     # noqa: BLE001 - older servers: no profile field
         t = _om(path, {"fields": "columns,sampleData"})
+    hide = access.hidden_columns(t)                       # Sensitive columns: never in the preview
     attrs = [c["name"] for c in t.get("columns") or []
-             if (c.get("dataType") or "").upper() not in PREVIEW_GEOM_TYPES and c["name"].lower() not in PREVIEW_GEOM_NAMES]
+             if (c.get("dataType") or "").upper() not in PREVIEW_GEOM_TYPES and c["name"].lower() not in PREVIEW_GEOM_NAMES
+             and c["name"] not in hide]
 
     def rows_for(total):
         return PREVIEW_ROWS_BIG if (total or 0) > PREVIEW_BIG_ROWS else PREVIEW_ROWS_SMALL
 
     def pack(cols, rows, source, total):
         want = rows_for(total)
-        keep = [i for i, c in enumerate(cols) if str(c).lower() not in PREVIEW_GEOM_NAMES]
+        keep = [i for i, c in enumerate(cols) if str(c).lower() not in PREVIEW_GEOM_NAMES and c not in hide]
         names = [cols[i] for i in keep]
         order = ([c for c in attrs if c in names] + [c for c in names if c not in attrs]) if attrs else names
         idx = [keep[names.index(c)] for c in order]
@@ -703,7 +720,8 @@ def map_layer(fqn: str, limit: int = MAP_LIMIT):
     table = access.om_table(row["fqn"])
     fields = [c["name"] for c in table.get("columns") or []
               if (c.get("dataType") or "").upper() not in NON_ATTRIBUTE_TYPES
-              and c["name"].lower() not in access.GEOM_NAMES][:MAP_FIELDS]
+              and c["name"].lower() not in access.GEOM_NAMES
+              and c["name"] not in access.hidden_columns(table)][:MAP_FIELDS]
     feats, total = access.read_geojson(table, max(1, min(limit, MAP_LIMIT)), round_to=5, fields=fields)
     return {"type": "FeatureCollection", "features": feats, "fields": fields,
             "total": total, "truncated": total > len(feats)}
