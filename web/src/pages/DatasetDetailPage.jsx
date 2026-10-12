@@ -22,7 +22,7 @@ export default function DatasetDetailPage() {
   const { fqn: raw } = useParams()
   const fqn = decodeURIComponent(raw)
   const navigate = useNavigate()
-  const { update } = useCatalogue()
+  const { update, remove } = useCatalogue()
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
   // ?tab=overview|metadata|data (and ?view= for the Get the data sub-tabs) so links and
@@ -45,7 +45,11 @@ export default function DatasetDetailPage() {
       if (Date.now() - (lastView.get(fqn) || 0) < 3000) return
       lastView.set(fqn, Date.now())
       countView(fqn, visitorId()).then((r) => { setD((cur) => cur && { ...cur, views: r.views }); update(fqn, { views: r.views }) }).catch(() => {})
-    }).catch((e) => setError(e.message))
+    }).catch((e) => {
+      setError(e.message)
+      // no longer published (tagged Sensitive or isReady = No): drop it from the home page and search too
+      if (/not published/i.test(e.message)) remove(decodeURIComponent(fqn))
+    })
   }, [fqn])
 
   if (error) return <div className="container page"><p className="alert error">{error}</p><Link to="/datasets">Back to datasets</Link></div>

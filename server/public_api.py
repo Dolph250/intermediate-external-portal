@@ -101,7 +101,7 @@ EXCLUDE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.Se
 DB_URL = os.environ.get("PUBLIC_DB_URL", "dbname=rsa_public_portal user=postgres host=localhost")
 DATA = Path(os.path.expanduser(os.environ.get("GEOHUB_DATA", "~/geohub_data")))
 DATA.mkdir(parents=True, exist_ok=True)
-CACHE_SECONDS = int(os.environ.get("PUBLIC_CACHE_SECONDS", "300"))
+CACHE_SECONDS = int(os.environ.get("PUBLIC_CACHE_SECONDS", "60"))
 TOKEN_DAYS = 7                                   # sign-in session length
 # Public requests are approved at once (restricted datasets still wait for a person).
 AUTO_APPROVE = os.environ.get("PUBLIC_AUTO_APPROVE", "1") != "0"
@@ -502,7 +502,7 @@ def _load_catalogue():
     for schema in (PUBLIC_SCHEMAS or [None]):
         after = None
         while True:
-            params = {"limit": 200, "fields": "owners,tags,columns"}
+            params = {"limit": 200, "fields": "owners,tags,columns,extension"}
             if schema:
                 params["databaseSchema"] = schema
             if after:
@@ -510,12 +510,23 @@ def _load_catalogue():
             page = _om("tables", params)
             for t in page.get("data", []):
                 row = _shape(t)
-                if not EXCLUDE_TAGS & set(row["_tags"]):
+                # never published: tagged Sensitive (or another PUBLIC_EXCLUDE_TAGS tag) or isReady = No
+                if not EXCLUDE_TAGS & set(row["_tags"]) and not access.publicly_hidden(t):
                     rows.append(row)
             after = page.get("paging", {}).get("after")
             if not after:
                 break
     return rows
+
+
+def _guard(row, table):
+    """Collate is read again for every dataset page, so a dataset tagged Sensitive or set to
+    isReady = No a moment ago disappears at once - from that page and, by dropping the cached
+    list, from the home page and search too - instead of after the cache expires."""
+    if EXCLUDE_TAGS & {g.get("tagFQN") for g in table.get("tags") or []} or access.publicly_hidden(table):
+        with _cache_lock:
+            _cache["rows"] = [r for r in _cache["rows"] if r["fqn"] != row["fqn"]]
+        raise HTTPException(404, "That dataset is not published on this portal.")
 
 
 def find(fqn):
@@ -620,6 +631,7 @@ def dataset(fqn: str):
     row = find(fqn)
     t = _om(f"tables/name/{requests.utils.quote(row['fqn'], safe='')}",
             {"fields": "columns,tags,owners,extension"})
+    _guard(row, t)
     detail = _with_stats([row])[0]
     hide = access.hidden_columns(t)                   # columns tagged Sensitive are never shown
     detail["columnList"] = [{"name": c["name"], "type": c.get("dataTypeDisplay") or c.get("dataType"),
@@ -649,9 +661,10 @@ def sample(fqn: str):
         raise HTTPException(403, "Sample rows are not shown for restricted datasets.")
     path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
     try:
-        t = _om(path, {"fields": "columns,tags,sampleData,profile"})
+        t = _om(path, {"fields": "columns,tags,extension,sampleData,profile"})
     except Exception:                                     # noqa: BLE001 - older servers: no profile field
-        t = _om(path, {"fields": "columns,sampleData"})
+        t = _om(path, {"fields": "columns,tags,extension,sampleData"})
+    _guard(row, t)
     hide = access.hidden_columns(t)                       # Sensitive columns: never in the preview
     attrs = [c["name"] for c in t.get("columns") or []
              if (c.get("dataType") or "").upper() not in PREVIEW_GEOM_TYPES and c["name"].lower() not in PREVIEW_GEOM_NAMES
@@ -718,6 +731,7 @@ def map_layer(fqn: str, limit: int = MAP_LIMIT):
     if row["restricted"]:
         raise HTTPException(403, "The map is not shown for restricted datasets.")
     table = access.om_table(row["fqn"])
+    _guard(row, table)
     fields = [c["name"] for c in table.get("columns") or []
               if (c.get("dataType") or "").upper() not in NON_ATTRIBUTE_TYPES
               and c["name"].lower() not in access.GEOM_NAMES
