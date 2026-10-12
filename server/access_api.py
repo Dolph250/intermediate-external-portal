@@ -473,8 +473,23 @@ def log_use(db, request, path, rows):
 SENSITIVE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.Sensitive").split(",") if t.strip()}
 
 
+# Classification labels that keep a dataset - or a column - off the public portal, by the
+# tag's own name in any classification: PII.Sensitive, DataClassification.Confidential, ...
+HIDDEN_LABELS = {t.strip().lower() for t in os.environ.get(
+    "PUBLIC_HIDDEN_LABELS", "Sensitive,Classified,Confidential,Restricted").split(",") if t.strip()}
+
+
 def is_sensitive_tag(fqn):
-    return bool(fqn) and (fqn in SENSITIVE_TAGS or fqn.endswith(".Sensitive"))
+    return bool(fqn) and (fqn in SENSITIVE_TAGS or fqn.rsplit(".", 1)[-1].lower() in HIDDEN_LABELS)
+
+
+def hidden_label(tags):
+    """The first hiding label among tag FQNs or tag-label dicts (e.g. "Confidential"), else None."""
+    for t in tags or []:
+        fqn = t.get("tagFQN", "") if isinstance(t, dict) else str(t)
+        if is_sensitive_tag(fqn):
+            return fqn.rsplit(".", 1)[-1]
+    return None
 
 
 # "isReady" custom property: a dataset is published only when it is ready. Not filled in
@@ -495,14 +510,15 @@ def is_ready(ext):
 
 
 def is_sensitive_table(table):
-    """The whole dataset is tagged Sensitive (PII.Sensitive or any *.Sensitive tag)."""
+    """The whole dataset carries a hiding label (Sensitive, Classified, Confidential, Restricted)."""
     return any(is_sensitive_tag(g.get("tagFQN", "")) for g in (table or {}).get("tags") or [])
 
 
 def publicly_hidden(table):
     """Why a dataset must never appear on the public portal, or None when it may."""
-    if is_sensitive_table(table):
-        return "sensitive"
+    label = hidden_label((table or {}).get("tags"))
+    if label:
+        return label
     if not is_ready((table or {}).get("extension")):
         return "not ready"
     return None

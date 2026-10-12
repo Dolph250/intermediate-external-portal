@@ -1079,6 +1079,27 @@ if __name__ == "__main__":
         if access._store_cfg() is not None:
             access.load()
             print("Data request tables ready:", access.store_label())
+        # phpPgAdmin logs in as the cPanel user (e.g. wheercwd), not as the portal's own database
+        # user, so it gets "permission denied for relation ..." until the owner grants it access:
+        #   python public_api.py init-db --grant wheercwd
+        if "--grant" in sys.argv:
+            role = sys.argv[sys.argv.index("--grant") + 1] if len(sys.argv) > sys.argv.index("--grant") + 1 else ""
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", role):
+                sys.exit("--grant needs a database user name, e.g. --grant wheercwd")
+            conn = db()
+            try:
+                cur = conn.cursor()
+                cur.execute(f'GRANT USAGE ON SCHEMA public TO "{role}"')
+                cur.execute(f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{role}"')
+                cur.execute(f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "{role}"')
+                # tables created later (chat history, data requests ...) too
+                cur.execute(f'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "{role}"')
+                cur.execute(f'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "{role}"')
+                if hasattr(conn, "commit"):
+                    conn.commit()
+                print(f"{role} can now read and edit every portal table (phpPgAdmin).")
+            finally:
+                conn.close()
     else:
         import uvicorn
         if mailer:
