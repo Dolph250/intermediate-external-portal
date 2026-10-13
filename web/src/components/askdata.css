@@ -1,4 +1,4 @@
-/* "Ask the data" chat (AskData.jsx). Works in both portals: it maps their colour variables. */
+/* "Ask the data" chat (AskData.tsx). Works in both portals: it maps their colour variables. */
 .askd, .askd-fab, .askd-pill, .askd-scrim {
   --askd-brand: #009DD7; --askd-brand-2: #0079A8;
   --askd-bg: var(--card, var(--surface, #fff));
