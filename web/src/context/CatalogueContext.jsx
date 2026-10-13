@@ -33,6 +33,7 @@ export function CatalogueProvider({ children }) {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again); window.removeEventListener('focus', again) }
   }, [load])
 
+  const themeCounts = useMemo(() => datasets.reduce((c, d) => ({ ...c, [d.theme]: (c[d.theme] || 0) + 1 }), {}), [datasets])
   const remove = (fqn) => setDatasets((all) => all.filter((d) => d.fqn !== fqn))
   const update = (fqn, changes) => setDatasets((all) => all.map((d) => (d.fqn === fqn ? { ...d, ...changes } : d)))
 
