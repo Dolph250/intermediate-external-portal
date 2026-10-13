@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from 'fflate'
 import { downloadUrl } from '../../services/api'
+import { secureFetch } from '../../store/baseQuery'
 
 // Downloads <name>.zip with four files:
 //   <name>.<geojson|csv>    the dataset in its built-in format
@@ -19,7 +20,7 @@ const isGeom = (c) => GEOM_TYPES.test(c.type || '') || GEOM_NAMES.includes((c.na
 const BOM = '﻿'
 
 async function get(url) {
-  const r = await fetch(url)
+  const r = await secureFetch(url)          // same address check and timeout as every API call
   if (r.ok) return r
   let msg = `The download failed (${r.status}).`
   try { const j = await r.json(); if (j.detail && j.detail !== 'Not Found' && typeof j.detail === 'string') msg = j.detail } catch {}
