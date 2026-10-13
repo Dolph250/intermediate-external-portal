@@ -323,11 +323,34 @@ def _route(question, tables, k):
     return picked or ranked[:min(k, 3)]
 
 
+def _file_columns(name):
+    """The columns the server's copy of a layer really has ({lower name: (name, type)}), or None."""
+    try:
+        conn = _sqlite_for([name])
+        with _sq_lock:
+            info = conn.execute(f'PRAGMA table_info("{name}")').fetchall()
+    except Exception:                                   # noqa: BLE001
+        return None
+    return {r[1].lower(): (r[1], (r[2] or "text").lower()) for r in info if not r[1].startswith("_")} or None
+
+
 def _schema_text(tables, engine):
     lines = []
     for t in tables:
+        cols = t["columns"]
+        if engine == "files":
+            # The exported file can differ from the catalogue (columns renamed or left out): describe
+            # only what the SQLite copy really has, so the model never writes a column that is not there.
+            real = _file_columns(t["name"])
+            if real is None:
+                lines.append(f'TABLE {t["name"]}  -- {t["title"]}: NO DATA ON THIS SERVER, do not query it')
+                continue
+            hidden = {h.lower() for h in t.get("hidden") or ()}
+            known = {c["name"].lower(): c for c in cols}
+            cols = [{"name": n, "type": known.get(k, {}).get("type") or typ, "desc": known.get(k, {}).get("desc", "")}
+                    for k, (n, typ) in real.items() if k not in hidden]
         lines.append(f'TABLE {t["name"]}  -- {t["title"]}: {t["desc"]}')
-        for c in t["columns"]:
+        for c in cols:
             typ = "geometry" if any(g in c["type"] for g in GEOM_TYPES) else c["type"]
             lines.append(f'  {c["name"]} {typ}' + (f'  -- {c["desc"]}' if c["desc"] else ""))
         if engine == "files":
