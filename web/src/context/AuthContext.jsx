@@ -1,32 +1,32 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { getMe, getToken, setToken, signIn as apiSignIn, signUp as apiSignUp } from '../services/api'
+import { useEffect, useMemo } from 'react'
+import { useDispatch, useSelector } from 'react-redux'
+import { setToken, signIn as apiSignIn, signUp as apiSignUp } from '../services/api'
+import { refreshUser, userSet } from '../store/slices/authSlice'
 
-// Who is signed in. The token lives in localStorage; the user is reloaded from /auth/me.
-const AuthContext = createContext(null)
-
+// Who is signed in. The visitor lives in the Redux store (state.auth, store/slices/authSlice.js);
+// the token in localStorage. AuthProvider loads the visitor once; useAuth() reads it:
+//   const { user, ready, signIn, signUp, signOut, refresh, setUser } = useAuth()
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
-  const [ready, setReady] = useState(false)
-
-  const refresh = useCallback(async () => {
-    if (!getToken()) { setUser(null); setReady(true); return null }
-    try { const me = await getMe(); setUser(me); return me }
-    catch { setToken(null); setUser(null); return null }
-    finally { setReady(true) }
-  }, [])
-
-  useEffect(() => { refresh() }, [refresh])
-
-  const signIn = async (email, password) => {
-    const r = await apiSignIn(email, password)
-    setToken(r.token); setUser(r.user); return r.user
-  }
-  const signUp = async (form) => {
-    const r = await apiSignUp(form)
-    setToken(r.token); setUser(r.user); return r.user
-  }
-  const signOut = () => { setToken(null); setUser(null) }
-
-  return <AuthContext.Provider value={{ user, ready, signIn, signUp, signOut, refresh, setUser }}>{children}</AuthContext.Provider>
+  const dispatch = useDispatch()
+  useEffect(() => { dispatch(refreshUser()) }, [dispatch])
+  return children
 }
-export const useAuth = () => useContext(AuthContext)
+
+export const useAuth = () => {
+  const dispatch = useDispatch()
+  const { user, ready } = useSelector((s) => s.auth)
+  const actions = useMemo(() => ({
+    signIn: async (email, password) => {
+      const r = await apiSignIn(email, password)
+      setToken(r.token); dispatch(userSet(r.user)); return r.user
+    },
+    signUp: async (form) => {
+      const r = await apiSignUp(form)
+      setToken(r.token); dispatch(userSet(r.user)); return r.user
+    },
+    signOut: () => { setToken(null); dispatch(userSet(null)) },
+    refresh: () => dispatch(refreshUser()).unwrap(),
+    setUser: (u) => dispatch(userSet(u)),
+  }), [dispatch])
+  return { user, ready, ...actions }
+}

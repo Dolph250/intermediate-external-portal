@@ -35,6 +35,12 @@ rsa_public_portal/
 └── README.md
 ```
 
+## State and API calls
+
+All global state (signed-in visitor, catalogue, theme) and every request to the servers go through
+a Redux Toolkit store in `web/src/store/`, which applies the same security checks to every call.
+See `web/src/store/README.md`.
+
 ## Pages
 
 | Path | What it shows |

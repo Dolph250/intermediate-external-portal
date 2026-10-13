@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import Icon from './Icon'
-import { API } from '../services/api'
+import { getMapGeojson } from '../services/api'
 import { themeOf } from '../data/themes'
 
 // Map preview of a dataset (the layer exported for the map), on OpenStreetMap.
@@ -36,8 +36,7 @@ export default function MapModal({ dataset, onClose }) {
     L.control.scale({ imperial: false }).addTo(map)
     map.on('baselayerchange', (e) => { try { localStorage.setItem('rsa-portal-basemap', e.name) } catch {} })
     let cancelled = false
-    fetch(`${API}/datasets/${encodeURIComponent(dataset.fqn)}/map`)
-      .then((r) => (r.ok ? r.json() : r.json().then((e) => Promise.reject(new Error(e.detail || r.status)))))
+    getMapGeojson(dataset.fqn)
       .then((gj) => {
         if (cancelled) return
         const layer = L.geoJSON(gj, {
