@@ -101,7 +101,7 @@ EXCLUDE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.Se
 DB_URL = os.environ.get("PUBLIC_DB_URL", "dbname=rsa_public_portal user=postgres host=localhost")
 DATA = Path(os.path.expanduser(os.environ.get("GEOHUB_DATA", "~/geohub_data")))
 DATA.mkdir(parents=True, exist_ok=True)
-CACHE_SECONDS = int(os.environ.get("PUBLIC_CACHE_SECONDS", "60"))
+CACHE_SECONDS = int(os.environ.get("PUBLIC_CACHE_SECONDS", "30"))
 TOKEN_DAYS = 7                                   # sign-in session length
 # Public requests are approved at once (restricted datasets still wait for a person).
 AUTO_APPROVE = os.environ.get("PUBLIC_AUTO_APPROVE", "1") != "0"

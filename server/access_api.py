@@ -476,7 +476,7 @@ SENSITIVE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.
 # Classification labels that keep a dataset - or a column - off the public portal, by the
 # tag's own name in any classification: PII.Sensitive, DataClassification.Confidential, ...
 HIDDEN_LABELS = {t.strip().lower() for t in os.environ.get(
-    "PUBLIC_HIDDEN_LABELS", "Sensitive,Classified,Confidential,Restricted").split(",") if t.strip()}
+    "PUBLIC_HIDDEN_LABELS", "Sensitive,Classified,Confidential,Restricted,Internal").split(",") if t.strip()}
 
 
 def is_sensitive_tag(fqn):
