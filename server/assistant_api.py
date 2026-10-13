@@ -240,12 +240,20 @@ def _plain(text, limit=None):
 
 
 _HIDDEN = {t.strip().lower() for t in os.environ.get(
-    "PUBLIC_HIDDEN_LABELS", "Sensitive,Classified,Confidential,Restricted").split(",") if t.strip()}
+    "PUBLIC_HIDDEN_LABELS", "Sensitive,Classified,Confidential,Restricted,Internal").split(",") if t.strip()}
+
+
+# "Internal" data may be answered about inside GeoHub (signed-in staff), never on the public portal.
+_INTERNAL = {"internal"}
 
 
 def _hidden_tag(fqn):
     """Sensitive / Classified / Confidential / Restricted (any classification): never answered about."""
-    return bool(fqn) and fqn.rsplit(".", 1)[-1].lower() in _HIDDEN
+    return bool(fqn) and fqn.rsplit(".", 1)[-1].lower() in (_HIDDEN - _INTERNAL)
+
+
+def _internal_tag(fqn):
+    return bool(fqn) and fqn.rsplit(".", 1)[-1].lower() in (_HIDDEN & _INTERNAL)
 
 
 def catalogue():
@@ -279,12 +287,15 @@ def catalogue():
                 # columns tagged Sensitive (PII.Sensitive, ...) are not shown to the model nor returned
                 hidden = {c["name"] for c in t.get("columns") or []
                           if any(_hidden_tag(g.get("tagFQN") or "") for g in c.get("tags") or [])}
+                internal_cols = {c["name"] for c in t.get("columns") or []
+                                 if any(_internal_tag(g.get("tagFQN") or "") for g in c.get("tags") or [])}
                 cols = [{"name": c["name"], "type": (c.get("dataTypeDisplay") or c.get("dataType") or "").lower(),
                          "desc": _plain(c.get("description"), 110)} for c in t.get("columns") or []
                         if c["name"] not in hidden]
                 out.append({"name": t["name"], "title": t.get("displayName") or t["name"],
                             "schema": t["fullyQualifiedName"].split(".")[-2],
-                            "desc": _plain(t.get("description"), 260), "columns": cols, "hidden": hidden})
+                            "desc": _plain(t.get("description"), 260), "columns": cols, "hidden": hidden,
+                            "internal": any(_internal_tag(x) for x in tags), "internalCols": internal_cols})
             after = (page.get("paging") or {}).get("after")
             if not after:
                 break
@@ -943,6 +954,14 @@ def ask(request: Request, body: dict = Body(...)):
 
     eng = engine()
     tables = catalogue()
+    try:                                       # Internal datasets / columns: GeoHub staff only
+        staff = body.get("portal") == "geohub" and bool(_staff(request))
+    except HTTPException:
+        staff = False
+    if not staff:
+        tables = [{**t, "columns": [c for c in t["columns"] if c["name"] not in t.get("internalCols", ())],
+                   "hidden": set(t.get("hidden") or ()) | set(t.get("internalCols") or ())}
+                  for t in tables if not t.get("internal")]
     if eng == "files":
         bad = broken_layers()
         tables = [t for t in tables if (DATA / f"{t['name']}.geojson.gz").exists() and t["name"] not in bad]

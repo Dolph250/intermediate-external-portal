@@ -97,7 +97,12 @@ def _bridge(asgi_app, error, label, wait_time=300):
 
 # Routes anyone may call without the key (method, path or path-prefix ending in /)
 PUBLIC = {
-    "catalogue": [("GET", "/docs"), ("GET", "/openapi.json"), ("GET", "/portal-api/auth/health")],
+    "catalogue": [("GET", "/docs"), ("GET", "/openapi.json"), ("GET", "/portal-api/auth/health"),
+                  # signing in must work before anyone has a session
+                  ("POST", "/portal-api/auth/login"), ("POST", "/portal-api/auth/signup"),
+                  ("POST", "/portal-api/auth/set-password"), ("POST", "/portal-api/auth/forgot-password"),
+                  ("GET", "/portal-api/auth/reset-password"), ("POST", "/portal-api/auth/reset-password"),
+                  ("GET", "/portal-api/auth/session"), ("POST", "/portal-api/auth/logout")],
     "access": [("POST", "/access/request"), ("GET", "/data/"), ("GET", "/package/"), ("GET", "/health"),
                ("GET", "/docs"), ("GET", "/openapi.json")],
     "maps": [("GET", "/health"), ("GET", "/docs"), ("GET", "/openapi.json")],
@@ -117,7 +122,9 @@ def _guard(app, label):
                 return app(environ, start_response)
         given = environ.get("HTTP_X_GEOHUB_KEY") or \
             parse_qs(environ.get("QUERY_STRING", "")).get("key", [""])[0]
-        if given and hmac.compare_digest(given, GEOHUB_KEY):
+        # Either the shared key (scripts, tools) or a signed-in GeoHub session (the web app).
+        # The key lives only in ~/.geohub.env on this server; the browser never needs it.
+        if (given and hmac.compare_digest(given, GEOHUB_KEY)) or _signed_in(environ):
             # Key is right; now the signed-in person's role (auth_api.authorize).
             refused = _authorize(environ, label)
             if refused:
@@ -134,13 +141,24 @@ def _guard(app, label):
             ("Access-Control-Allow-Origin", environ.get("HTTP_ORIGIN") or "*"),
             ("Access-Control-Allow-Credentials", "true"),
             ("Access-Control-Allow-Headers", "*")])
-        return [b'{"detail":"Missing or wrong GeoHub key (X-GeoHub-Key header)."}']
+        return [b'{"detail":"Please sign in to GeoHub (no session, and no valid X-GeoHub-Key)."}']
     return wsgi
 
 
 _main, _main_err = _load("geohub_test.main")
 _cat, _cat_err = _load("catalogue_api")
 _auth, _auth_err = _load("auth_api")
+
+
+def _signed_in(environ):
+    """A valid GeoHub session (header, cookie or ?session= on download links)."""
+    mod = sys.modules.get("auth_api")
+    if mod is None or _auth_err:
+        return False
+    try:
+        return bool(mod.session_from_environ(environ))
+    except Exception:                                  # noqa: BLE001
+        return False
 
 
 def _authorize(environ, label):
