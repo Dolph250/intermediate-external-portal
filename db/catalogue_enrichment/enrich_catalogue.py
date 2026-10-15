@@ -23,9 +23,11 @@ Steps
            value is kept exactly as exported except the table descriptions (and, with
            --with-properties, the custom properties). Values still marked [confirm] are
            left out and listed. Also writes descriptions_preview.html to read them all.
-  3. Import in Collate: the schema page (gisdb > public) > ... > Import > upload
-     databaseSchema_enriched.csv > check the preview > Update.
-     Or push through the API instead:  python enrich_catalogue.py push --export ... [--apply]
+  3. Update Collate through the API (changes only the descriptions):
+         python enrich_catalogue.py push            dry run
+         python enrich_catalogue.py push --apply
+     Avoid importing the CSV in the Collate UI: the import re-saves every table and Collate
+     then drops the stored sample rows and profiles (rerun profile_gisdb.py to restore them).
 
 Optional
   python enrich_catalogue.py create-properties [--apply]
