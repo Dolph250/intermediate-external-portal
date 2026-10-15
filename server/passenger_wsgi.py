@@ -102,7 +102,9 @@ PUBLIC = {
                   ("POST", "/portal-api/auth/login"), ("POST", "/portal-api/auth/signup"),
                   ("POST", "/portal-api/auth/set-password"), ("POST", "/portal-api/auth/forgot-password"),
                   ("GET", "/portal-api/auth/reset-password"), ("POST", "/portal-api/auth/reset-password"),
-                  ("GET", "/portal-api/auth/session"), ("POST", "/portal-api/auth/logout")],
+                  ("GET", "/portal-api/auth/session"), ("POST", "/portal-api/auth/logout"),
+                  # Sign in with GeoHub (auth_api decides: approved accounts only)
+                  ("GET", "/portal-api/auth/geohub/config"), ("POST", "/portal-api/auth/geohub")],
     "access": [("POST", "/access/request"), ("GET", "/data/"), ("GET", "/package/"), ("GET", "/health"),
                ("GET", "/docs"), ("GET", "/openapi.json")],
     "maps": [("GET", "/health"), ("GET", "/docs"), ("GET", "/openapi.json")],
