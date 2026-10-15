@@ -222,9 +222,19 @@ def note_issue(rid, fqn, msg):
         print("[package] could not save the issue on the request:", e, file=sys.stderr)
 
 
-AGOL = os.environ.get("AGOL_URL", "https://disa.maps.arcgis.com")
-AGOL_USER = os.environ.get("AGOL_USER", "")
-AGOL_PASSWORD = os.environ.get("AGOL_PASSWORD", "")
+# ArcGIS organisations (DISA ArcGIS Online, RSA GeoHub ArcGIS Enterprise): arcgis_sources.py
+import arcgis_sources  # noqa: E402
+AGOL = arcgis_sources.DEFAULT.base
+AGOL_USER, AGOL_PASSWORD = arcgis_sources.DEFAULT.user, arcgis_sources.DEFAULT.password
+
+
+def _open_layer(table):
+    try:
+        return arcgis_sources.open_layer(table)
+    except arcgis_sources.SignInError as e:
+        raise HTTPException(503, str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
 
 app = FastAPI(title="GeoHub Data Access", version="1.0.0",
               description="Request access to a catalogued dataset, and read it "
@@ -755,27 +765,21 @@ def read_postgis(table_name, limit, offset, schema="public", fqn=None):
     return cols, rows, total
 
 
-def read_agol(item_id, limit, offset):
-    token = os.environ.get("AGOL_TOKEN")
-    if not token:
-        if not (AGOL_USER and AGOL_PASSWORD):
-            raise HTTPException(500, "ArcGIS credentials are not set on this service.")
-        token = requests.post(f"{AGOL}/sharing/rest/generateToken", timeout=30, data={
-            "username": AGOL_USER, "password": AGOL_PASSWORD, "referer": AGOL,
-            "expiration": 60, "f": "json"}).json().get("token")
-    meta = requests.get(f"{AGOL}/sharing/rest/content/items/{item_id}", timeout=30,
-                        params={"f": "json", "token": token}).json()
-    url = meta.get("url")
-    if not url:
-        raise HTTPException(404, "That ArcGIS item has no service URL.")
-    q = requests.get(f"{url}/0/query", timeout=60, params={
+def read_agol(table, limit, offset):
+    """Rows of the table's own ArcGIS layer (attributes only), read with the server's account
+    for that organisation. The browser never sees the token."""
+    src, token, url = _open_layer(table)
+    h = arcgis_sources.headers(src)
+    q = requests.get(f"{url}/query", timeout=60, headers=h, params={
         "where": "1=1", "outFields": "*", "returnGeometry": "false",
         "resultOffset": offset, "resultRecordCount": limit,
         "f": "json", "token": token}).json()
+    if q.get("error"):
+        raise HTTPException(502, f"{src.label}: {q['error'].get('message')}")
     feats = q.get("features", [])
     cols = [f["name"] for f in (q.get("fields") or [])]
     rows = [[f["attributes"].get(c) for c in cols] for f in feats]
-    count = requests.get(f"{url}/0/query", timeout=30, params={
+    count = requests.get(f"{url}/query", timeout=30, headers=h, params={
         "where": "1=1", "returnCountOnly": "true", "f": "json", "token": token}).json()
     return cols, rows, count.get("count", len(rows))
 
@@ -852,23 +856,15 @@ def _postgis_features(table_name, limit):
     return feats, total
 
 
-def _agol_features(item_id, limit):
-    token = os.environ.get("AGOL_TOKEN")
-    if not token:
-        if not (AGOL_USER and AGOL_PASSWORD):
-            raise HTTPException(500, "ArcGIS credentials are not set on this service.")
-        token = requests.post(f"{AGOL}/sharing/rest/generateToken", timeout=30, data={
-            "username": AGOL_USER, "password": AGOL_PASSWORD, "referer": AGOL,
-            "expiration": 60, "f": "json"}).json().get("token")
-    meta = requests.get(f"{AGOL}/sharing/rest/content/items/{item_id}", timeout=30,
-                        params={"f": "json", "token": token}).json()
-    url = meta.get("url")
-    if not url:
-        raise HTTPException(404, "That ArcGIS item has no service URL.")
-    gj = requests.get(f"{url}/0/query", timeout=60, params={
+def _agol_features(table, limit):
+    src, token, url = _open_layer(table)
+    h = arcgis_sources.headers(src)
+    gj = requests.get(f"{url}/query", timeout=60, headers=h, params={
         "where": "1=1", "outFields": "*", "returnGeometry": "true", "outSR": 4326,
         "resultRecordCount": limit, "f": "geojson", "token": token}).json()
-    count = requests.get(f"{url}/0/query", timeout=30, params={
+    if gj.get("error"):
+        raise HTTPException(502, f"{src.label}: {gj['error'].get('message')}")
+    count = requests.get(f"{url}/query", timeout=30, headers=h, params={
         "where": "1=1", "returnCountOnly": "true", "f": "json", "token": token}).json()
     return gj.get("features", []), count.get("count", len(gj.get("features", [])))
 
@@ -881,7 +877,7 @@ def read_geojson(table, limit, round_to=None, fields=None):
     """
     item = (table.get("extension") or {}).get("agolItemId")
     if item:
-        feats, total = _agol_features(item, limit)
+        feats, total = _agol_features(table, limit)
     else:
         exported = _exported_features(table["name"])
         if exported is not None:
@@ -909,7 +905,7 @@ def fetch(fqn, limit, offset):
 def _fetch_raw(table, fqn, limit, offset):
     item = (table.get("extension") or {}).get("agolItemId")
     if item:
-        return read_agol(item, limit, offset)
+        return read_agol(table, limit, offset)
     full = table.get("fullyQualifiedName") or fqn
     if not is_postgres(full):
         print(f"[data] {where_text(full, schema_of(full), table['name'])}", file=sys.stderr)
