@@ -1,20 +1,36 @@
 """
 dataset_package.py - builds the files inside a dataset download ZIP.
 
-    <name>.<geojson|csv>      the data, in the dataset's own (built-in) format
+    <name>.<ext>              the data, in the format the visitor chose (or the built-in one)
     <name>_metadata.json      catalogue metadata, machine-readable
-    <name>_metadata.csv       the same metadata as a table (opens in Excel)
-    README.txt                a plain-language description of the whole dataset
+    README.md                 a description of the dataset, its columns and how to open the file
 
-Used by access_api.py (GET /data/{fqn}/download.zip). No database or web calls here:
-it only formats what access_api.py has already read, so it is easy to test.
+Formats the visitor can choose (drop-down on the "Download" sub-tab,
+GET /data/{fqn}/download/{format}):
+
+    vector data (map layers)  geojson   GeoJSON, EPSG:4326
+                              shapefile ESRI Shapefile (.shp .shx .dbf .prj .cpg), EPSG:4326
+                              csv       attributes + geometry as WKT (and lon/lat for points)
+                              kml       KML and KMZ (zipped KML) for Google Earth
+                              gpkg      OGC GeoPackage (one SQLite file), EPSG:4326
+    raster data (imagery)     geotiff   GeoTIFF in its own projection
+    tables (no geometry)      csv, xlsx, json
+
+Used by access_api.py. No database or web calls here: it only formats what
+access_api.py has already read, so it is easy to test. Shapefile needs pyshp and
+Excel needs openpyxl (pip install pyshp openpyxl); everything else is the standard library.
 """
 import csv
 import io
 import json
 import os
+import re
+import sqlite3
+import struct
+import tempfile
 import time
 import zipfile
+from xml.sax.saxutils import escape as _xml
 
 GEOM_NAMES = {"geom", "geometry", "the_geom", "shape", "wkb_geometry", "geog"}
 GEOMETRY_TYPES = {"GEOMETRY", "GEOGRAPHY", "POINT", "MULTIPOINT", "LINESTRING", "MULTILINESTRING",
@@ -42,6 +58,114 @@ def builtin_format(table):
     if ext.get("agolItemId") or any(is_geometry(c) for c in table.get("columns") or []):
         return "geojson"
     return "csv"
+
+
+# ------------------------------------------------------------------ formats the visitor can choose
+# id -> label, file extension, media type, one line for the download button
+EXPORTS = {
+    "geojson":   {"label": "GeoJSON", "ext": "geojson", "media": "application/geo+json",
+                  "about": "Web maps, QGIS, ArcGIS Pro, geopandas. One file, WGS 84."},
+    "shapefile": {"label": "Shapefile", "ext": "shp", "media": "application/x-esri-shape",
+                  "about": "ESRI Shapefile (.shp .shx .dbf .prj). ArcGIS Pro, ArcMap, QGIS."},
+    "gpkg":      {"label": "GeoPackage", "ext": "gpkg", "media": "application/geopackage+sqlite3",
+                  "about": "OGC GeoPackage: one file, full field names. QGIS, ArcGIS Pro."},
+    "kml":       {"label": "KML / KMZ", "ext": "kml", "media": "application/vnd.google-earth.kml+xml",
+                  "about": "Google Earth and most GPS / mobile mapping apps (.kml and zipped .kmz)."},
+    "csv":       {"label": "CSV", "ext": "csv", "media": "text/csv",
+                  "about": "Excel, R, pandas. Map layers include the geometry as WKT."},
+    "xlsx":      {"label": "Excel", "ext": "xlsx",
+                  "media": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                  "about": "Excel workbook with a Data sheet and a Metadata sheet."},
+    "json":      {"label": "JSON", "ext": "json", "media": "application/json",
+                  "about": "The rows as a JSON list of records, for code and web apps."},
+    "geotiff":   {"label": "GeoTIFF", "ext": "tif", "media": "image/tiff",
+                  "about": "Raster image in its own projection. ArcGIS Pro, QGIS, rasterio."},
+}
+FORMATS_BY_KIND = {
+    "vector": ["geojson", "shapefile", "csv", "kml", "gpkg"],
+    "table": ["csv", "xlsx", "json"],
+    "raster": ["geotiff"],
+}
+
+
+def is_raster(table):
+    """A raster / imagery dataset: tagged DataType.Raster, a PostGIS raster column, or a raster file."""
+    tags = {t.get("tagFQN") for t in table.get("tags") or []}
+    if "DataType.Raster" in tags:
+        return True
+    for c in table.get("columns") or []:
+        if "raster" in f"{c.get('dataType') or ''} {c.get('dataTypeDisplay') or ''}".lower():
+            return True
+    ext = table.get("extension") or {}
+    if str(ext.get("format") or ext.get("fileFormat") or "").lower().lstrip(".") in ("tif", "tiff", "geotiff"):
+        return True
+    try:
+        import data_package
+        return bool(data_package.raster_file(table))
+    except Exception:
+        return False
+
+
+def dataset_kind(table):
+    """'raster', 'vector' (has geometry) or 'table'."""
+    if is_raster(table):
+        return "raster"
+    return "vector" if builtin_format(table) == "geojson" else "table"
+
+
+# names a data steward may type in the catalogue property "format" -> our format id
+_FORMAT_ALIASES = {"geojson": "geojson", "json": "geojson", "shp": "shapefile", "shapefile": "shapefile",
+                   "gpkg": "gpkg", "geopackage": "gpkg", "kml": "kml", "kmz": "kml", "csv": "csv",
+                   "xlsx": "xlsx", "xls": "xlsx", "excel": "xlsx", "tif": "geotiff", "tiff": "geotiff",
+                   "geotiff": "geotiff", "cog": "geotiff"}
+
+
+def native_format(table):
+    """The format the dataset is built / published in: the catalogue property "format" when it
+    names a format we can deliver for this kind of data, else GeoTIFF (images), GeoJSON (map
+    layers) or CSV (tables)."""
+    kind = dataset_kind(table)
+    ext = table.get("extension") or {}
+    named = _FORMAT_ALIASES.get(str(ext.get("format") or ext.get("fileFormat") or "").strip().lower().lstrip("."))
+    if named in FORMATS_BY_KIND[kind]:
+        return named
+    return {"raster": "geotiff", "vector": "geojson", "table": "csv"}[kind]
+
+
+_WHY_NOT = {
+    "raster": "This dataset is an image (raster). It can only be delivered as GeoTIFF; "
+              "converting pixels to {label} is not possible here.",
+    "vector": "{label} is for images (rasters). This dataset is a map layer of features, so it cannot be "
+              "delivered as {label}." ,
+    "table": "{label} needs geometry (points, lines or polygons) or pixels, and this dataset is a plain table.",
+}
+
+
+def format_menu(table):
+    """Every format, in the order shown: the native format first, then the other formats this
+    dataset can be converted to, then the ones that are not possible (with the reason)."""
+    kind = dataset_kind(table)
+    native = native_format(table)
+    ok = FORMATS_BY_KIND[kind]
+    order = [native] + [f for f in ok if f != native] + [f for f in EXPORTS if f not in ok]
+    out = []
+    for f in order:
+        e = EXPORTS[f]
+        item = {"id": f, "label": e["label"], "ext": e["ext"], "about": e["about"],
+                "available": f in ok, "native": f == native}
+        if f not in ok:
+            if kind == "vector" and f in ("json", "xlsx"):
+                item["reason"] = (f"{e['label']} is offered for plain tables. For vector data choose GeoJSON, "
+                                  "Shapefile, CSV, KML / KMZ or GeoPackage, which keep the geometry.")
+            else:
+                item["reason"] = _WHY_NOT[kind].format(label=e["label"])
+        out.append(item)
+    return out
+
+
+def download_formats(table):
+    """The formats this dataset can be downloaded in, native format first."""
+    return [f for f in format_menu(table) if f["available"]]
 
 
 def _iso(seconds):
@@ -114,18 +238,27 @@ def column_profile(cols, rows):
 
 
 # ------------------------------------------------------------------ the metadata
-def metadata(table, fmt, name, records, total, req, note=None, geometry=None, profile=None, max_rows=None):
+def metadata(table, fmt, name, records, total, req, note=None, geometry=None, profile=None, max_rows=None,
+             files=None, geometry_in=None, raster=None):
+    """fmt is a key of EXPORTS. files: {file name: what it holds} for the data part of the ZIP
+    (default: one file <name>.<ext>). geometry_in: how geometry is stored in the data file
+    (None = the geometry column is left out). raster: band / projection facts of an image."""
+    spec = EXPORTS[fmt]
+    if geometry_in is None and fmt in ("geojson", "shapefile", "gpkg", "kml"):
+        geometry_in = {"geojson": "as the GeoJSON geometry of each feature", "shapefile": "as the shape of each record",
+                       "gpkg": "in the geom column (GeoPackage geometry)", "kml": "as the Placemark geometry"}[fmt]
+    files = files or {f"{name}.{spec['ext']}": "the data"}
+    data_file = next(iter(files))
     tags = [t.get("tagFQN") for t in table.get("tags") or [] if t.get("tagFQN")]
     service = table.get("service") or {}
     ext = {k: v for k, v in (table.get("extension") or {}).items() if k not in INTERNAL}
     profile = profile or {}
     columns = []
     for c in table.get("columns") or []:
-        in_file = not (fmt == "csv" and is_geometry(c))
         col = {"name": c["name"], "type": c.get("dataTypeDisplay") or c.get("dataType"),
-               "description": c.get("description") or None, "inFile": in_file}
-        if is_geometry(c) and fmt == "geojson":
-            col["inFile"] = "as the GeoJSON geometry of each feature"
+               "description": c.get("description") or None, "inFile": True}
+        if is_geometry(c):
+            col["inFile"] = geometry_in or False
         if c["name"] in profile:
             col["profile"] = profile[c["name"]]
         columns.append(col)
@@ -151,13 +284,15 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
         "contact": CONTACT or None,
         "properties": ext,
         "spatial": geometry,
+        **({"raster": raster} if raster else {}),
         "columns": columns,
         "distribution": {
-            "file": f"{name}.{fmt}",
-            "format": FORMATS[fmt][1],
-            "mediaType": FORMATS[fmt][0],
-            "encoding": "UTF-8",
-            "crs": "EPSG:4326" if fmt == "geojson" else None,
+            "file": data_file,
+            "format": spec["label"],
+            "mediaType": spec["media"],
+            "encoding": None if fmt in ("geotiff", "gpkg", "xlsx", "shapefile") else "UTF-8",
+            "crs": ("EPSG:4326" if geometry_in and fmt != "geotiff"
+                    else (f"EPSG:{raster['srid']}" if raster and raster.get("srid") else None)),
             "records": records,
             "totalRecords": total,
             "complete": records >= (total or 0),
@@ -171,10 +306,9 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
             "accessValidUntil": time.strftime("%Y-%m-%d", time.gmtime(req["expires"])) if req.get("expires") else None,
         },
         "packageFiles": {
-            f"{name}.{fmt}": "the data",
-            f"{name}_metadata.json": "this metadata, machine-readable",
-            f"{name}_metadata.csv": "the same metadata as a table",
-            "README.txt": "a plain-language description of the dataset",
+            **files,
+            f"{name}_metadata.json": "metadata of the dataset (JSON)",
+            "README.md": "this description",
         },
     }
     notes = []
@@ -188,130 +322,129 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
     return meta
 
 
-def metadata_csv(meta):
-    """One row per fact: section, field, value, plus type/description/profile for columns."""
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(["section", "field", "value", "type", "description", "in_file",
-                "filled", "empty", "distinct", "min", "max", "examples"])
-    for k in ("title", "name", "identifier", "description", "theme", "tags", "owners", "publisher",
-              "source", "tableType", "lastUpdated", "landingPage", "contact"):
-        w.writerow(["dataset", k, _plain(meta.get(k))] + [""] * 9)
-    for k, v in (meta.get("properties") or {}).items():
-        w.writerow(["property", k, _plain(v)] + [""] * 9)
-    sp = meta.get("spatial")
-    if sp:
-        w.writerow(["spatial", "crs", sp["crs"]] + [""] * 9)
-        w.writerow(["spatial", "geometryTypes", _plain(sp["geometryTypes"])] + [""] * 9)
-        for k, v in sp["boundingBox"].items():
-            w.writerow(["spatial", f"bbox_{k}", v] + [""] * 9)
-    for c in meta["columns"]:
-        p = c.get("profile") or {}
-        w.writerow(["column", c["name"], "", _plain(c.get("type")), _plain(c.get("description")),
-                    _plain(c.get("inFile")), p.get("filled", ""), p.get("empty", ""), p.get("distinct", ""),
-                    p.get("min", ""), p.get("max", ""), _plain(p.get("examples"))])
-    for sec in ("distribution", "download"):
-        for k, v in (meta.get(sec) or {}).items():
-            w.writerow([sec, k, _plain(v)] + [""] * 9)
-    for k, v in meta["packageFiles"].items():
-        w.writerow(["file", k, v] + [""] * 9)
-    return "﻿" + buf.getvalue()                       # BOM so Excel reads accents
+def _md(v):
+    """Text safe for a Markdown table cell."""
+    return _plain(v).replace("|", "\\|").replace("\n", " ").strip() or "-"
 
 
-def _wrap(text, width=88, indent=""):
-    words, lines, line = (text or "").split(), [], indent
-    for wd in words:
-        if len(line) + len(wd) + 1 > width and line.strip():
-            lines.append(line.rstrip())
-            line = indent
-        line += wd + " "
-    if line.strip():
-        lines.append(line.rstrip())
-    return "\n".join(lines) or indent + "-"
+HOW_TO = {
+    "GeoJSON": lambda f: [("QGIS", f"Layer > Add Layer > Add Vector Layer, choose `{f}`"),
+                          ("ArcGIS Pro", f"Geoprocessing > JSON To Features, input `{f}`"),
+                          ("Python", f"`import geopandas as gpd; gdf = gpd.read_file('{f}')`"),
+                          ("R", f"`sf::st_read('{f}')`")],
+    "Shapefile": lambda f: [("ArcGIS Pro", f"Map > Add Data, choose `{f}` (keep the .shx .dbf .prj next to it)"),
+                            ("QGIS", f"drag `{f}` onto the map"),
+                            ("Python", f"`import geopandas as gpd; gdf = gpd.read_file('{f}')`"),
+                            ("R", f"`sf::st_read('{f}')`")],
+    "GeoPackage": lambda f: [("ArcGIS Pro", f"Catalog > Add Folder Connection, open `{f}`, drag the layer onto the map"),
+                             ("QGIS", f"drag `{f}` onto the map"),
+                             ("Python", f"`import geopandas as gpd; gdf = gpd.read_file('{f}')`"),
+                             ("R", f"`sf::st_read('{f}')`")],
+    "KML / KMZ": lambda f: [("Google Earth", f"File > Open, choose `{f}` or the `.kmz`"),
+                            ("ArcGIS Pro", f"Geoprocessing > KML To Layer, input the `.kmz` or `{f}`"),
+                            ("QGIS", f"drag `{f}` onto the map")],
+    "CSV": lambda f: [("Excel", f"Data > From Text/CSV, choose `{f}` (UTF-8)"),
+                      ("Python", f"`import pandas as pd; df = pd.read_csv('{f}')`"),
+                      ("R", f"`read.csv('{f}', encoding = 'UTF-8')`"),
+                      ("QGIS", "Add Delimited Text Layer, geometry from the `geometry_wkt` column (WKT)"),
+                      ("ArcGIS Pro", "XY Table To Point with the longitude / latitude columns (points)")],
+    "Excel": lambda f: [("Excel", f"open `{f}` (sheet Data, sheet Metadata)"),
+                        ("Python", f"`import pandas as pd; df = pd.read_excel('{f}', sheet_name='Data')`"),
+                        ("R", f"`readxl::read_excel('{f}', sheet = 'Data')`")],
+    "JSON": lambda f: [("Python", f"`import pandas as pd; df = pd.read_json('{f}')`"),
+                       ("R", f"`jsonlite::fromJSON('{f}')`")],
+    "GeoTIFF": lambda f: [("ArcGIS Pro", f"Map > Add Data, choose `{f}`"),
+                          ("QGIS", f"Layer > Add Layer > Add Raster Layer, choose `{f}`"),
+                          ("Python", f"`import rasterio; src = rasterio.open('{f}'); arr = src.read()`"),
+                          ("R", f"`terra::rast('{f}')`")],
+}
 
 
 def readme(meta):
-    name, fmt = meta["name"], meta["distribution"]["format"]
+    """README.md: what the dataset is, what is in the ZIP, the data dictionary, how to open it."""
+    name, fmt = meta["name"], meta["distribution"]["format"]      # fmt = the label, e.g. "GeoJSON"
     data_file = meta["distribution"]["file"]
     d, dl = meta["distribution"], meta["download"]
-    bar = "=" * 88
-    out = [bar, meta["title"].upper(), f"{meta['identifier']}", f"Published by {meta['publisher']}", bar, ""]
+    out = [f"# {meta['title']}", "", f"`{meta['identifier']}` · published by {meta['publisher']}", ""]
 
-    out += ["1. ABOUT THIS DATASET", "-" * 21, _wrap(meta["description"] or "No description in the catalogue."), ""]
+    out += ["## About this dataset", "", meta["description"] or "No description in the catalogue.", ""]
     facts = [("Theme", meta.get("theme")), ("Tags", _plain(meta.get("tags"))), ("Owners", _plain(meta.get("owners"))),
              ("Source system", meta.get("source")), ("Last updated", meta.get("lastUpdated")),
              ("Landing page", meta.get("landingPage")), ("Contact", meta.get("contact"))]
     facts += [(k, _plain(v)) for k, v in (meta.get("properties") or {}).items()]
-    width = max(len(k) for k, _ in facts)
-    out += [f"  {k.ljust(width)} : {v}" for k, v in facts if v] + [""]
+    facts = [(k, v) for k, v in facts if v]
+    if facts:
+        out += ["| | |", "|---|---|", *[f"| **{k}** | {_md(v)} |" for k, v in facts], ""]
 
-    out += ["2. WHAT IS IN THIS ZIP", "-" * 22]
-    out += [f"  {f.ljust(32)} {desc}" for f, desc in meta["packageFiles"].items()] + [""]
+    out += ["## What is in this ZIP", "", "| File | Contents |", "|---|---|",
+            *[f"| `{f}` | {_md(desc)} |" for f, desc in meta["packageFiles"].items()], ""]
 
-    out += ["3. THE DATA FILE", "-" * 16,
-            f"  File      : {data_file}",
-            f"  Format    : {fmt} ({d['mediaType']}), {d['encoding']}",
-            f"  Records   : {d['records']:,}" + (f" of {d['totalRecords']:,}" if d.get("totalRecords") is not None else "")
-            + ("" if d["complete"] else "  (partial, see note)")]
+    out += ["## The data", "", "| | |", "|---|---|", f"| **File** | `{data_file}` |",
+            f"| **Format** | {fmt} (`{d['mediaType']}`){', ' + d['encoding'] if d.get('encoding') else ''} |",
+            f"| **Records** | {d['records']:,}" + (f" of {d['totalRecords']:,}" if d.get("totalRecords") is not None else "")
+            + ("" if d["complete"] else " (partial, see the note)") + " |"]
     if d.get("crs"):
-        out.append(f"  CRS       : {d['crs']}")
-    if d.get("note"):
-        out.append(_wrap("Note: " + d["note"], indent="  "))
+        out.append(f"| **Coordinate system** | {d['crs']} |")
     sp = meta.get("spatial")
     if sp:
         b = sp["boundingBox"]
-        out += [f"  Geometry  : " + ", ".join(f"{t} ({n:,})" for t, n in sp["geometryTypes"].items()),
-                f"  Extent    : west {b['west']}, south {b['south']}, east {b['east']}, north {b['north']}"]
+        out += [f"| **Geometry** | " + ", ".join(f"{t} ({n:,})" for t, n in sp["geometryTypes"].items()) + " |",
+                f"| **Extent (WGS 84)** | west {b['west']}, south {b['south']}, east {b['east']}, north {b['north']} |"]
+    rs = meta.get("raster")
+    if rs:
+        for k, v in [("Projection", f"EPSG:{rs['srid']}" if rs.get("srid") else None), ("Bands", rs.get("bandCount")),
+                     ("Pixel type", rs.get("pixelType")),
+                     ("Pixel size", " x ".join(str(x) for x in rs["pixelSize"]) if rs.get("pixelSize") else None)]:
+            if v not in (None, ""):
+                out.append(f"| **{k}** | {_md(v)} |")
     out.append("")
+    if d.get("note"):
+        out += [f"> **Note:** {d['note']}", ""]
+    if rs and rs.get("bands"):
+        out += ["### Bands", "", "| Band | Name | Pixel type | No data |", "|---|---|---|---|",
+                *[f"| {b['band']} | {_md(b.get('name'))} | {_md(b.get('pixelType'))} | "
+                  f"{'-' if b.get('noData') is None else b['noData']} |" for b in rs["bands"]], ""]
 
-    out += ["4. COLUMNS (DATA DICTIONARY)", "-" * 28]
-    for i, c in enumerate(meta["columns"], 1):
-        p = c.get("profile") or {}
-        out.append(f"  {i:>2}. {c['name']}  [{c.get('type') or 'unknown type'}]")
-        if c.get("description"):
-            out.append(_wrap(c["description"], indent="      "))
-        if c.get("inFile") is False:
-            out.append("      Not in the CSV file (geometry; download the layer as GeoJSON for shapes).")
-        elif isinstance(c.get("inFile"), str):
-            out.append(f"      Stored {c['inFile']}.")
-        if p:
-            stats = f"filled {p['filled']:,}, empty {p['empty']:,}, distinct {p['distinct']:,}"
-            if "min" in p:
-                stats += f", min {p['min']}, max {p['max']}"
-            out.append(f"      {stats}")
-            if p.get("examples"):
-                out.append("      e.g. " + " | ".join(p["examples"]))
-    out.append("")
+    if meta["columns"]:
+        out += ["## Columns (data dictionary)", "", "| # | Column | Type | Description | Values |", "|---|---|---|---|---|"]
+        for i, c in enumerate(meta["columns"], 1):
+            p = c.get("profile") or {}
+            desc = c.get("description") or ""
+            if c.get("inFile") is False:
+                desc += " *(geometry: not in this file)*"
+            elif isinstance(c.get("inFile"), str):
+                desc += f" *(stored {c['inFile']})*"
+            vals = ""
+            if p:
+                vals = f"filled {p['filled']:,}, empty {p['empty']:,}, distinct {p['distinct']:,}"
+                if "min" in p:
+                    vals += f", min {p['min']}, max {p['max']}"
+                if p.get("examples"):
+                    vals += "; e.g. " + ", ".join(p["examples"])
+            out.append(f"| {i} | `{c['name']}` | {_md(c.get('type'))} | {_md(desc)} | {_md(vals)} |")
+        out.append("")
 
-    out += ["5. HOW TO OPEN IT", "-" * 17]
-    if fmt == "GeoJSON":
-        out += ["  QGIS        Layer > Add Layer > Add Vector Layer, choose " + data_file,
-                "  ArcGIS Pro  Geoprocessing > JSON To Features, input " + data_file,
-                "  Python      import geopandas as gpd; gdf = gpd.read_file('" + data_file + "')",
-                "  R           sf::st_read('" + data_file + "')"]
-    else:
-        out += ["  Excel       Data > From Text/CSV, choose " + data_file + " (UTF-8)",
-                "  Python      import pandas as pd; df = pd.read_csv('" + data_file + "')",
-                "  R           read.csv('" + data_file + "', encoding = 'UTF-8')"]
-    out += [f"  Metadata    {name}_metadata.json (code) or {name}_metadata.csv (Excel)", ""]
+    out += ["## How to open it", "", "| Software | How |", "|---|---|",
+            *[f"| {k} | {v} |" for k, v in HOW_TO.get(fmt, HOW_TO["CSV"])(data_file)],
+            f"| Metadata | `{name}_metadata.json` (any JSON reader) |", ""]
 
     lic = next((v for k, v in (meta.get("properties") or {}).items() if k.lower() in ("license", "licence")), None)
     year = (meta.get("lastUpdated") or dl["downloadedAt"])[:4]
-    out += ["6. LICENCE, CITATION AND TERMS", "-" * 30,
-            f"  Licence : {lic or 'See the dataset page or ask the data owner.'}",
-            _wrap(f"Cite as: {PUBLISHER} ({year}). {meta['title']} [{fmt} dataset]. "
-                  f"Identifier {meta['identifier']}. Downloaded {dl['downloadedAt'][:10]}.", indent="  "),
-            _wrap("This copy was released to the person named below under an approved access request. "
-                  "Use it for the purpose stated in that request and do not redistribute it without "
-                  "permission from the data owner.", indent="  "), ""]
+    out += ["## Licence, citation and terms", "",
+            f"**Licence:** {lic or 'see the dataset page or ask the data owner.'}", "",
+            f"**Cite as:** {PUBLISHER} ({year}). *{meta['title']}* [{fmt} dataset]. "
+            f"Identifier `{meta['identifier']}`. Downloaded {dl['downloadedAt'][:10]}.", "",
+            "This copy was released to the person named below under an approved access request. "
+            "Use it for the purpose stated in that request and do not redistribute it without "
+            "permission from the data owner.", ""]
 
-    out += ["7. THIS DOWNLOAD", "-" * 16,
-            f"  Downloaded at : {dl['downloadedAt']}",
-            f"  Downloaded by : {dl.get('downloadedBy') or '-'}",
-            f"  Access request: {dl.get('accessRequest') or '-'}",
-            f"  Usage         : {dl.get('usageType') or '-'}  {_plain(dl.get('purposes'))}",
-            f"  Access valid until: {dl.get('accessValidUntil') or 'no end date'}", "", bar]
-    return "\n".join(out) + "\n"
+    out += ["## This download", "", "| | |", "|---|---|",
+            f"| **Downloaded at** | {dl['downloadedAt']} |",
+            f"| **Downloaded by** | {_md(dl.get('downloadedBy'))} |",
+            f"| **Access request** | {_md(dl.get('accessRequest'))} |",
+            f"| **Usage** | {_md(dl.get('usageType'))} {_md(dl.get('purposes')) if dl.get('purposes') else ''} |",
+            f"| **Access valid until** | {dl.get('accessValidUntil') or 'no end date'} |", ""]
+    return "\n".join(out)
 
 
 # ------------------------------------------------------------------ the ZIP
@@ -344,6 +477,424 @@ def build_zip(table, fmt, *, features=None, cols=None, rows=None, total=None, re
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"{name}.{fmt}", body.encode("utf-8"))
         z.writestr(f"{name}_metadata.json", json.dumps(meta, indent=2, default=str, ensure_ascii=False).encode("utf-8"))
-        z.writestr(f"{name}_metadata.csv", metadata_csv(meta).encode("utf-8"))
-        z.writestr("README.txt", readme(meta).encode("utf-8"))
+        z.writestr("README.md", readme(meta).encode("utf-8"))
     return out.getvalue(), f"{name}.zip", records
+
+
+# ------------------------------------------------------------------ converters (vector)
+def _ring(coords):
+    return ", ".join(f"{p[0]} {p[1]}" for p in coords)
+
+
+def to_wkt(g):
+    """GeoJSON geometry -> WKT (what QGIS, PostGIS, shapely and ArcGIS read)."""
+    if not g:
+        return ""
+    t, c = g.get("type"), g.get("coordinates")
+    if t == "Point":
+        return f"POINT ({c[0]} {c[1]})"
+    if t == "MultiPoint":
+        return "MULTIPOINT (" + ", ".join(f"({p[0]} {p[1]})" for p in c) + ")"
+    if t == "LineString":
+        return f"LINESTRING ({_ring(c)})"
+    if t == "MultiLineString":
+        return "MULTILINESTRING (" + ", ".join(f"({_ring(l)})" for l in c) + ")"
+    if t == "Polygon":
+        return "POLYGON (" + ", ".join(f"({_ring(r)})" for r in c) + ")"
+    if t == "MultiPolygon":
+        return "MULTIPOLYGON (" + ", ".join("(" + ", ".join(f"({_ring(r)})" for r in p) + ")" for p in c) + ")"
+    if t == "GeometryCollection":
+        return "GEOMETRYCOLLECTION (" + ", ".join(to_wkt(x) for x in g.get("geometries") or []) + ")"
+    return ""
+
+
+def _features_table(features):
+    """features -> (columns, rows, geometries) with the attribute order of the first features."""
+    cols = []
+    for f in features[:500]:
+        cols += [k for k in (f.get("properties") or {}) if k not in cols]
+    rows = [[(f.get("properties") or {}).get(k) for k in cols] for f in features]
+    return cols, rows, [f.get("geometry") for f in features]
+
+
+def _cell_value(v):
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    if isinstance(v, (list, dict)):
+        return json.dumps(v, ensure_ascii=False, default=str)
+    return str(v)
+
+
+def _csv_text(cols, rows):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    w.writerows([[_cell_value(v) for v in r] for r in rows])
+    return "﻿" + buf.getvalue()                       # BOM so Excel reads accents
+
+
+def _vector_csv(features):
+    """Attributes + longitude/latitude (points) + geometry_wkt."""
+    cols, rows, geoms = _features_table(features)
+    points = geoms and all((g or {}).get("type") == "Point" for g in geoms if g)
+    head = cols + (["longitude", "latitude"] if points else []) + ["geometry_wkt"]
+    out = []
+    for r, g in zip(rows, geoms):
+        extra = ([g["coordinates"][0], g["coordinates"][1]] if g else [None, None]) if points else []
+        out.append(r + extra + [to_wkt(g)])
+    return head, out
+
+
+def _kml_coords(c):
+    return " ".join(f"{p[0]},{p[1]}" + (f",{p[2]}" if len(p) > 2 else "") for p in c)
+
+
+def _kml_geom(g):
+    t, c = g.get("type"), g.get("coordinates")
+    if t == "Point":
+        return f"<Point><coordinates>{_kml_coords([c])}</coordinates></Point>"
+    if t == "LineString":
+        return f"<LineString><tessellate>1</tessellate><coordinates>{_kml_coords(c)}</coordinates></LineString>"
+    if t == "Polygon":
+        rings = [f"<outerBoundaryIs><LinearRing><coordinates>{_kml_coords(c[0])}</coordinates></LinearRing></outerBoundaryIs>"]
+        rings += [f"<innerBoundaryIs><LinearRing><coordinates>{_kml_coords(r)}</coordinates></LinearRing></innerBoundaryIs>"
+                  for r in c[1:]]
+        return "<Polygon>" + "".join(rings) + "</Polygon>"
+    parts = {"MultiPoint": "Point", "MultiLineString": "LineString", "MultiPolygon": "Polygon"}
+    if t in parts:
+        return "<MultiGeometry>" + "".join(_kml_geom({"type": parts[t], "coordinates": x}) for x in c) + "</MultiGeometry>"
+    if t == "GeometryCollection":
+        return "<MultiGeometry>" + "".join(_kml_geom(x) for x in g.get("geometries") or []) + "</MultiGeometry>"
+    return ""
+
+
+def to_kml(features, name, title=None):
+    cols, rows, geoms = _features_table(features)
+    label = next((c for c in cols if c.lower() in ("name", "title", "label", "nom", "izina")), None)
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>',
+           f"<name>{_xml(title or name)}</name>",
+           '<Style id="f"><LineStyle><color>ff0ec2ff</color><width>2</width></LineStyle>'
+           '<PolyStyle><color>59d79d00</color></PolyStyle>'
+           '<IconStyle><color>ffd79d00</color><scale>0.8</scale></IconStyle></Style>']
+    for i, (r, g) in enumerate(zip(rows, geoms), 1):
+        if not g:
+            continue
+        props = dict(zip(cols, r))
+        nm = props.get(label) if label else None
+        data = "".join(f'<Data name="{_xml(str(k))}"><value>{_xml(str(_cell_value(v)))}</value></Data>'
+                       for k, v in props.items() if v is not None)
+        out.append(f"<Placemark><name>{_xml(str(nm if nm is not None else i))}</name><styleUrl>#f</styleUrl>"
+                   f"<ExtendedData>{data}</ExtendedData>{_kml_geom(g)}</Placemark>")
+    out.append("</Document></kml>")
+    return "\n".join(out)
+
+
+# ---- GeoPackage (pure Python: SQLite + GeoPackage binary geometry)
+_WKB = {"Point": 1, "LineString": 2, "Polygon": 3, "MultiPoint": 4, "MultiLineString": 5,
+        "MultiPolygon": 6, "GeometryCollection": 7}
+_GPKG_KIND = {"Point": "points", "MultiPoint": "points", "LineString": "lines", "MultiLineString": "lines",
+              "Polygon": "polygons", "MultiPolygon": "polygons"}
+_MULTI = {"Point": "MultiPoint", "LineString": "MultiLineString", "Polygon": "MultiPolygon"}
+
+
+def _wkb(g):
+    t, c = g["type"], g.get("coordinates")
+    head = struct.pack("<BI", 1, _WKB[t])
+    pt = lambda p: struct.pack("<dd", float(p[0]), float(p[1]))
+    pts = lambda ps: struct.pack("<I", len(ps)) + b"".join(pt(p) for p in ps)
+    if t == "Point":
+        return head + pt(c)
+    if t == "LineString":
+        return head + pts(c)
+    if t == "Polygon":
+        return head + struct.pack("<I", len(c)) + b"".join(pts(r) for r in c)
+    if t in ("MultiPoint", "MultiLineString", "MultiPolygon"):
+        part = {"MultiPoint": "Point", "MultiLineString": "LineString", "MultiPolygon": "Polygon"}[t]
+        return head + struct.pack("<I", len(c)) + b"".join(_wkb({"type": part, "coordinates": x}) for x in c)
+    geoms = g.get("geometries") or []
+    return head + struct.pack("<I", len(geoms)) + b"".join(_wkb(x) for x in geoms)
+
+
+def _gpkg_blob(g):
+    box = [float("inf"), float("inf"), float("-inf"), float("-inf")]
+    _walk(g.get("coordinates") if g.get("type") != "GeometryCollection" else
+          [x.get("coordinates") for x in g.get("geometries") or []], box)
+    # magic, version 0, flags: little endian (bit 0) + envelope [minx, maxx, miny, maxy] (bits 1-3 = 1)
+    return b"GP" + bytes([0, 0b00000011]) + struct.pack("<i", 4326) + \
+        struct.pack("<dddd", box[0], box[2], box[1], box[3]) + _wkb(g)
+
+
+def _sql_name(name, used):
+    base = re.sub(r"[^A-Za-z0-9_]", "_", str(name)) or "field"
+    if base[0].isdigit():
+        base = "f_" + base
+    out, n = base, 2
+    while out.lower() in used:
+        out, n = f"{base}_{n}", n + 1
+    used.add(out.lower())
+    return out
+
+
+def to_gpkg(features, name, title=None, description=""):
+    """An OGC GeoPackage 1.2 file (bytes) in EPSG:4326. One table per geometry kind (points,
+    lines, polygons); single and multi parts of one kind are stored as multi, so ArcGIS Pro
+    sees one geometry type per layer."""
+    cols, rows, geoms = _features_table(features)
+    groups = {}
+    for r, g in zip(rows, geoms):
+        kind = _GPKG_KIND.get((g or {}).get("type"))
+        if kind:
+            groups.setdefault(kind, []).append((r, g))
+    if not groups:
+        raise ValueError("no point, line or polygon features to write")
+    fd, path = tempfile.mkstemp(suffix=".gpkg")
+    os.close(fd)
+    try:
+        con = sqlite3.connect(path)
+        cur = con.cursor()
+        cur.execute("PRAGMA application_id = 1196444487")      # 'GPKG'
+        cur.execute("PRAGMA user_version = 10200")
+        cur.executescript("""
+            CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT NOT NULL, srs_id INTEGER PRIMARY KEY,
+                organization TEXT NOT NULL, organization_coordsys_id INTEGER NOT NULL,
+                definition TEXT NOT NULL, description TEXT);
+            CREATE TABLE gpkg_contents (table_name TEXT NOT NULL PRIMARY KEY, data_type TEXT NOT NULL,
+                identifier TEXT UNIQUE, description TEXT DEFAULT '',
+                last_change DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+                min_x DOUBLE, min_y DOUBLE, max_x DOUBLE, max_y DOUBLE, srs_id INTEGER,
+                CONSTRAINT fk_gc_r_srs_id FOREIGN KEY (srs_id) REFERENCES gpkg_spatial_ref_sys(srs_id));
+            CREATE TABLE gpkg_geometry_columns (table_name TEXT NOT NULL, column_name TEXT NOT NULL,
+                geometry_type_name TEXT NOT NULL, srs_id INTEGER NOT NULL, z TINYINT NOT NULL, m TINYINT NOT NULL,
+                CONSTRAINT pk_geom_cols PRIMARY KEY (table_name, column_name));
+        """)
+        cur.executemany("INSERT INTO gpkg_spatial_ref_sys VALUES (?,?,?,?,?,?)", [
+            ("Undefined cartesian SRS", -1, "NONE", -1, "undefined", "undefined cartesian coordinate reference system"),
+            ("Undefined geographic SRS", 0, "NONE", 0, "undefined", "undefined geographic coordinate reference system"),
+            ("WGS 84 geodetic", 4326, "EPSG", 4326,
+             'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],'
+             'AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,'
+             'AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]]', "longitude/latitude coordinates in decimal degrees")])
+        # column types from the values
+        types = []
+        for i in range(len(cols)):
+            vals = [r[i] for r in rows if r[i] is not None]
+            if vals and all(isinstance(v, bool) for v in vals):
+                types.append("BOOLEAN")
+            elif vals and all(isinstance(v, int) and not isinstance(v, bool) for v in vals):
+                types.append("INTEGER")
+            elif vals and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+                types.append("REAL")
+            else:
+                types.append("TEXT")
+        used = {"fid", "geom"}
+        names = [_sql_name(c, used) for c in cols]
+        base = _sql_name(name, set())
+        for kind, items in groups.items():
+            table = base if len(groups) == 1 else f"{base}_{kind}"
+            gtypes = {g["type"] for _, g in items}
+            single = next(iter(gtypes)) if len(gtypes) == 1 else None
+            gtype = (single or _MULTI.get(next(t for t in gtypes if t in _MULTI))).upper()
+            colsql = "".join(f', "{n}" {t}' for n, t in zip(names, types))
+            cur.execute(f'CREATE TABLE "{table}" (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom {gtype}{colsql})')
+            box = [float("inf"), float("inf"), float("-inf"), float("-inf")]
+            batch = []
+            for r, g in items:
+                if not single and g["type"] in _MULTI:          # promote to multi so the layer has one type
+                    g = {"type": _MULTI[g["type"]], "coordinates": [g["coordinates"]]}
+                _walk(g["coordinates"], box)
+                batch.append([_gpkg_blob(g)] + [
+                    (int(v) if t == "BOOLEAN" and v is not None else
+                     v if v is None or t in ("INTEGER", "REAL") else str(_cell_value(v))) for v, t in zip(r, types)])
+            marks = ", ".join("?" * (len(names) + 1))
+            quoted = "".join(f', "{n}"' for n in names)
+            cur.executemany(f'INSERT INTO "{table}" (geom{quoted}) VALUES ({marks})', batch)
+            cur.execute("INSERT INTO gpkg_contents (table_name, data_type, identifier, description, "
+                        "min_x, min_y, max_x, max_y, srs_id) VALUES (?, 'features', ?, ?, ?, ?, ?, ?, 4326)",
+                        (table, (title or name) + ("" if len(groups) == 1 else f" ({kind})"),
+                         (description or "")[:2000], *box))
+            cur.execute("INSERT INTO gpkg_geometry_columns VALUES (?, 'geom', ?, 4326, 0, 0)", (table, gtype))
+        con.commit()
+        con.close()
+        with open(path, "rb") as fh:
+            return fh.read()
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def to_xlsx(cols, rows, meta):
+    """Excel workbook: sheet Data (the rows) and sheet Metadata (key facts + data dictionary)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Data"
+    head, fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="0B3C5D")
+    ws.append([str(c) for c in cols])
+    for c in ws[1]:
+        c.font, c.fill = head, fill
+    clean = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+    for r in rows:
+        ws.append([clean.sub("", v)[:32000] if isinstance(v, str) else _cell_value(v) for v in r])
+    ws.freeze_panes = "A2"
+    for i, col in enumerate(cols, 1):
+        ws.column_dimensions[get_column_letter(i)].width = min(max(len(str(col)) + 4, 12), 40)
+    m = wb.create_sheet("Metadata")
+    m.column_dimensions["A"].width, m.column_dimensions["B"].width, m.column_dimensions["C"].width = 24, 40, 70
+    m.append(["Field", "Value"])
+    for c in m[1]:
+        c.font, c.fill = head, fill
+    for k in ("title", "identifier", "description", "theme", "tags", "owners", "publisher", "source", "lastUpdated",
+              "landingPage"):
+        m.append([k, _plain(meta.get(k))])
+    for k, v in (meta.get("distribution") or {}).items():
+        m.append([f"distribution: {k}", _plain(v)])
+    m.append([])
+    m.append(["Column", "Type", "Description"])
+    for c in m[m.max_row]:
+        c.font, c.fill = head, fill
+    for c in meta.get("columns") or []:
+        m.append([c["name"], _plain(c.get("type")), _plain(c.get("description"))])
+    for row in m.iter_rows(min_col=2, max_col=3):
+        for cell in row:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+class _Flat:
+    """Lets data_package._write_shapefile write its files at the root of our ZIP."""
+    def __init__(self, zf):
+        self.zf = zf
+
+    def writestr(self, name, data):
+        self.zf.writestr(name.split("/", 1)[-1], data)
+
+
+# ------------------------------------------------------------------ the ZIP, in a chosen format
+def build_export(table, fmt, *, features=None, cols=None, rows=None, raster=None, total=None, req=None,
+                 note=None, max_rows=None):
+    """Returns (zip bytes, file name, record count) with the data in format `fmt` (a key of EXPORTS).
+    Give features (map layers), cols + rows (tables) or raster (from data_package.read_dataset)."""
+    if fmt not in EXPORTS:
+        raise ValueError(f"unknown format {fmt}")
+    req = req or {}
+    name = table.get("name") or (table.get("fullyQualifiedName") or "dataset").split(".")[-1]
+    title = table.get("displayName") or name
+    ext = EXPORTS[fmt]["ext"]
+    data = {}                                  # file name in the ZIP -> bytes
+    files = {}                                 # file name -> what it holds (README / metadata)
+    geometry = profile = raster_info = geometry_in = None
+
+    if fmt == "geotiff":
+        if not raster:
+            raise ValueError("this dataset is not an image")
+        import data_package
+        raster_info = raster.get("info") or None
+        src_ext = raster.get("ext") or ".tif"
+        if raster.get("path"):
+            with open(raster["path"], "rb") as fh:
+                data[f"{name}{src_ext}"] = fh.read()
+            files[f"{name}{src_ext}"] = "the image, as stored by the Rwanda Space Agency"
+        elif raster.get("bytes"):
+            names = {b["band"]: b["name"] for b in (raster_info or {}).get("bands") or [] if b.get("name")}
+            data[f"{name}.tif"] = data_package.tiff_band_names(raster["bytes"], names)
+            files[f"{name}.tif"] = "the image as one GeoTIFF (all tiles merged, original projection)"
+        else:
+            for i, t in enumerate(raster.get("tiles") or [], 1):
+                data[f"tiles/{name}_{i:04d}.tif"] = t
+            files[f"tiles/{name}_0001.tif ..."] = (f"the image as {len(raster.get('tiles') or [])} GeoTIFF tiles "
+                                                   "(merge them in QGIS: Raster > Miscellaneous > Build Virtual Raster; "
+                                                   "in ArcGIS Pro: Mosaic To New Raster)")
+        records = 1 if not raster.get("tiles") else len(raster["tiles"])
+        total = records
+        if raster_info and raster_info.get("extentWGS84"):
+            geometry = {"crs": f"EPSG:{raster_info.get('srid')}" if raster_info.get("srid") else "see the GeoTIFF",
+                        "geometryTypes": {"Raster": 1}, "boundingBox": _bbox_of(raster_info["extentWGS84"])}
+    elif features is not None:
+        feats = [{"type": "Feature", "geometry": f.get("geometry"), "properties": f.get("properties") or {}}
+                 for f in features if f.get("geometry")]
+        records, geometry = len(feats), geometry_summary(feats)
+        fc, fr, _ = _features_table(feats)
+        profile = column_profile(fc, fr)
+        if fmt == "geojson":
+            data[f"{name}.geojson"] = json.dumps({"type": "FeatureCollection", "name": name, "features": feats},
+                                                 default=str, ensure_ascii=False).encode("utf-8")
+        elif fmt == "shapefile":
+            import data_package
+            try:
+                import shapefile  # noqa: F401
+            except ImportError:
+                raise RuntimeError("Shapefile export needs pyshp on the server (pip install pyshp).")
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as tmp:
+                written = data_package._write_shapefile(_Flat(tmp), name, fc, [[_cell_value(v) for v in r] for r in fr],
+                                                        [f["geometry"] for f in feats])
+            with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as tmp:
+                for n in tmp.namelist():
+                    data[n] = tmp.read(n)
+            for n in data:
+                if n.endswith(".shp"):
+                    files[n] = "the features (with .shx index, .dbf attributes, .prj WGS 84, .cpg UTF-8)"
+            if written:
+                note = ((note + " ") if note else "") + "Shapefile: " + "; ".join(written) + "."
+        elif fmt == "gpkg":
+            data[f"{name}.gpkg"] = to_gpkg(feats, name, title, table.get("description") or "")
+        elif fmt == "kml":
+            doc = to_kml(feats, name, title).encode("utf-8")
+            kmz = io.BytesIO()
+            with zipfile.ZipFile(kmz, "w", zipfile.ZIP_DEFLATED) as k:
+                k.writestr("doc.kml", doc)                     # Google Earth looks for doc.kml
+            data[f"{name}.kml"] = doc
+            data[f"{name}.kmz"] = kmz.getvalue()
+            files[f"{name}.kml"] = "the features as KML (WGS 84)"
+            files[f"{name}.kmz"] = "the same KML, zipped (KMZ)"
+        elif fmt in ("csv", "xlsx"):
+            head, out = _vector_csv(feats)
+            geometry_in = "as WKT text in the geometry_wkt column" + (
+                " (and longitude / latitude)" if "longitude" in head else "")
+            if fmt == "csv":
+                data[f"{name}.csv"] = _csv_text(head, out).encode("utf-8")
+            else:
+                data["__xlsx__"] = (head, out)
+        elif fmt == "json":
+            data[f"{name}.json"] = json.dumps([f["properties"] for f in feats], default=str,
+                                              ensure_ascii=False, indent=1).encode("utf-8")
+        else:
+            raise ValueError(f"{EXPORTS[fmt]['label']} is not available for map layers")
+    else:
+        cols, rows = cols or [], rows or []
+        records, profile = len(rows), column_profile(cols, rows)
+        if fmt == "csv":
+            data[f"{name}.csv"] = _csv_text(cols, rows).encode("utf-8")
+        elif fmt == "json":
+            data[f"{name}.json"] = json.dumps([dict(zip(cols, [_cell_value(v) for v in r])) for r in rows],
+                                              default=str, ensure_ascii=False, indent=1).encode("utf-8")
+        elif fmt == "xlsx":
+            data["__xlsx__"] = (cols, rows)
+        else:
+            raise ValueError(f"{EXPORTS[fmt]['label']} needs geometry, and this dataset is a plain table")
+
+    if not files:
+        files = {f"{name}.{ext}": "the data"}
+    meta = metadata(table, fmt, name, records, total if total is not None else records, req, note,
+                    geometry, profile, max_rows, files=files, geometry_in=geometry_in, raster=raster_info)
+    if "__xlsx__" in data:
+        data[f"{name}.xlsx"] = to_xlsx(*data.pop("__xlsx__"), meta)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, b in data.items():
+            z.writestr(n, b)
+        z.writestr(f"{name}_metadata.json", json.dumps(meta, indent=2, default=str, ensure_ascii=False).encode("utf-8"))
+        z.writestr("README.md", readme(meta).encode("utf-8"))
+    return out.getvalue(), f"{name}_{fmt}.zip", records
+
+
+def _bbox_of(g):
+    box = [180.0, 90.0, -180.0, -90.0]
+    _walk((g or {}).get("coordinates"), box)
+    return {"west": round(box[0], 6), "south": round(box[1], 6), "east": round(box[2], 6), "north": round(box[3], 6)}

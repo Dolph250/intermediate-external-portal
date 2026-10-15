@@ -5,7 +5,7 @@ import Loader from '../Loader'
 import CodeSnippets from '../CodeSnippets'
 import { useAuth } from '../../context/AuthContext'
 import { getMyAccess, requestAccess } from '../../services/api'
-import { downloadDatasetZip } from './zipDownload'
+import { datasetKind, downloadDatasetAs, formatsFor } from './zipDownload'
 
 const PURPOSES = [
   ['ACADEMIA', 'Academic research or teaching'], ['GOVERNMENT_USE', 'Government planning'],
@@ -13,8 +13,16 @@ const PURPOSES = [
   ['JOURNALISM', 'Journalism'], ['OTHER', 'Other (NGO, personal…)'],
 ]
 
-const GEOM_TYPES = /geometry|geography|point|linestring|polygon/i
-const GEOM_NAMES = ['geom', 'geometry', 'the_geom', 'shape', 'wkb_geometry', 'geog']
+const KIND_TEXT = {
+  vector: 'vector data (a map layer of points, lines or polygons)',
+  table: 'a table without geometry',
+  raster: 'raster data (an image)',
+}
+// the data file(s) each format puts in the ZIP
+const DATA_FILES = {
+  geojson: ['.geojson'], shapefile: ['.shp', '.shx', '.dbf', '.prj', '.cpg'], csv: ['.csv'], kml: ['.kml', '.kmz'],
+  gpkg: ['.gpkg'], geotiff: ['.tif'], xlsx: ['.xlsx'], json: ['.json'],
+}
 
 // Download sub-tab.
 //   not signed in  -> Sign in / Create an account, then straight back here
@@ -53,16 +61,25 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
   const [err, setErr] = useState(null)
   const [zipping, setZipping] = useState(false)
   const [zipErr, setZipErr] = useState(null)
+  const [picked, setPicked] = useState('')         // format chosen in the drop-down ('' = the dataset's own)
 
   const load = () => getMyAccess().then((r) => setMine(r.requests.find((x) => x.dataset === d.fqn) || false)).catch(() => setMine(false))
   useEffect(() => { load() }, [d.fqn])
 
   if (mine === null) return <Loader />
 
-  // what the ZIP will hold (the server decides; this mirrors its rule for the label)
+  // formats offered for this dataset (the server sends them; vector / table / raster)
   const name = d.name || d.fqn.split('.').pop()
-  const fmt = d.format || (d.arcgis || (d.columnList || []).some((c) => GEOM_TYPES.test(c.type || '') || GEOM_NAMES.includes(c.name.toLowerCase()))
-    ? 'geojson' : 'csv')
+  const kind = datasetKind(d)
+  const formats = formatsFor(d)
+  const native = formats.find((f) => f.native) || formats[0]
+  const sel = formats.find((f) => f.id === picked) || native
+  const get = async () => {
+    setZipping(true); setZipErr(null)
+    try { await downloadDatasetAs(d, { ...mine, email: mine.email || user.email }, sel.id) }
+    catch (e) { setZipErr(e.message || 'The download failed.') }
+    finally { setZipping(false) }
+  }
 
   if (mine && mine.token) {
     return (
@@ -70,25 +87,36 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
         <p className="alert success">
           Your access is approved. Your token is valid until {mine.expires ? new Date(mine.expires * 1000).toLocaleDateString() : 'further notice'}.
         </p>
-        <button type="button" className="download-card download-main" disabled={zipping}
-          onClick={async () => {
-            setZipping(true); setZipErr(null)
-            try { await downloadDatasetZip(d, { ...mine, email: mine.email || user.email }, fmt) }
-            catch (e) { setZipErr(e.message || 'The download failed.') }
-            finally { setZipping(false) }
-          }}>
-          <Icon name="download" size={26} />
-          <span>
-            <b>{zipping ? 'Preparing the ZIP…' : 'Download dataset (ZIP)'}</b>
-            <span className="muted small">
-              {name}.zip contains <code>{name}.{fmt}</code>, the data in its own format
-              {fmt === 'geojson' ? ' (with geometry, EPSG:4326, for QGIS, ArcGIS Pro or geopandas)' : ' (for Excel, R or pandas)'},
-              its metadata as <code>{name}_metadata.json</code> and <code>{name}_metadata.csv</code>,
-              and a <code>README.txt</code> that describes the dataset and its columns in detail.
-            </span>
-          </span>
-        </button>
-        {zipErr && <p className="alert error">{zipErr}</p>}
+        <section className="format-picker" aria-labelledby="fmt-title">
+          <h3 id="fmt-title">Download the data</h3>
+          <p className="muted small">
+            This dataset is {KIND_TEXT[kind]}, published as <b>{native.label}</b>.
+            {kind === 'raster' ? ' Raster data is delivered as GeoTIFF.' : ' Choose the format you want; it is converted for you.'}
+          </p>
+          <div className="format-row">
+            <label className="format-select">
+              <span>Format</span>
+              <select value={sel.id} onChange={(e) => { setPicked(e.target.value); setZipErr(null) }} disabled={zipping}>
+                {formats.map((f) => (
+                  <option key={f.id} value={f.id}>{f.label} (.{f.ext}){f.native ? ' · original format' : ''}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="btn btn-primary" disabled={zipping} aria-busy={zipping} onClick={get}>
+              <Icon name="download" size={17} /> {zipping ? 'Preparing the ZIP…' : `Download ${sel.label}`}
+            </button>
+          </div>
+          <p className="muted small format-about">{sel.about}</p>
+          <div className="format-contents">
+            <b><code>{name}_{sel.id}.zip</code> contains</b>
+            <ul>
+              <li>{(DATA_FILES[sel.id] || [`.${sel.ext}`]).map((x) => <code key={x}>{name}{x}</code>)} <span className="muted">the data</span></li>
+              <li><code>{name}_metadata.json</code> <span className="muted">the metadata (JSON)</span></li>
+              <li><code>README.md</code> <span className="muted">the dataset, its columns, and how to open the file</span></li>
+            </ul>
+          </div>
+          {zipErr && <p className="alert error" role="alert">{zipErr}</p>}
+        </section>
         <div className="notebook-cta">
           <div>
             <h3>Analyse this dataset in Jupyter</h3>

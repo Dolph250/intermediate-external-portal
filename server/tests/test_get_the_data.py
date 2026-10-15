@@ -101,7 +101,7 @@ def test_zip_download_spatial_layer(apps):
     assert r.headers["content-type"] == "application/zip"
     assert 'filename="health_facilities.zip"' in r.headers["content-disposition"]
     files = _zip(r)
-    assert set(files) == {"health_facilities.geojson", "health_facilities_metadata.json", "health_facilities_metadata.csv", "README.txt"}
+    assert set(files) == {"health_facilities.geojson", "health_facilities_metadata.json", "README.md"}
     assert len(json.loads(files["health_facilities.geojson"])["features"]) == 12
     meta = json.loads(files["health_facilities_metadata.json"])
     assert meta["identifier"] == FQN and meta["distribution"]["format"] == "GeoJSON"
@@ -110,11 +110,10 @@ def test_zip_download_spatial_layer(apps):
     assert meta["download"]["downloadedBy"] == "aline@example.org"
     assert [c["name"] for c in meta["columns"]][:4] == ["id", "name", "level", "geom"]
     assert meta["spatial"]["geometryTypes"] == {"Point": 12}
-    rows = files["health_facilities_metadata.csv"].lstrip("\ufeff").splitlines()
-    assert rows[0].startswith("section,field,value") and any(r.startswith("column,level,") for r in rows)
-    readme = files["README.txt"]
-    assert "HEALTH_FACILITIES" in readme or "HEALTH FACILITIES" in readme.upper()
-    assert "COLUMNS (DATA DICTIONARY)" in readme and "geopandas" in readme and "CC BY 4.0" in readme
+    readme = files["README.md"]
+    assert readme.startswith("# health_facilities")
+    assert "## Columns (data dictionary)" in readme and "| 3 | `level` |" in readme
+    assert "geopandas" in readme and "CC BY 4.0" in readme
     assert logged == [(f"/data/{FQN}/download.zip", 12)]
 
 
@@ -128,8 +127,8 @@ def test_zip_download_table_is_csv(apps):
     monkeypatch.setattr(access_api, "fetch", lambda fqn, limit, offset: (["district", "population"],
                                                                          [["Huye", 381900], ["Gasabo", 879505]], 2))
     files = _zip(acc.get("/data/x.population/download.zip", params={"token": "t"}))
-    assert set(files) == {"population.csv", "population_metadata.json", "population_metadata.csv", "README.txt"}
-    assert "min 381900, max 879505" in files["README.txt"]
+    assert set(files) == {"population.csv", "population_metadata.json", "README.md"}
+    assert "min 381900, max 879505" in files["README.md"]
     assert files["population.csv"].lstrip("﻿").splitlines()[1] == "Huye,381900"
     assert json.loads(files["population_metadata.json"])["distribution"]["format"] == "CSV"
 
@@ -198,3 +197,163 @@ def test_preview_falls_back_to_stored_sample_with_row_count(apps):
 def test_preview_with_no_rows_lists_the_columns(apps):
     s = _preview(apps, _table(7), _broken)
     assert s["rows"] == [] and len(s["columns"]) == 7
+
+
+# ------------------------------------------------------------------ format picker downloads
+def _zip_bytes(resp):
+    import io
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(resp.content))
+    return {n: z.read(n) for n in z.namelist()}
+
+
+def _signed_in(access_api, monkeypatch, fqn=FQN):
+    monkeypatch.setattr(access_api, "find_token", lambda t: ({}, {"id": "r9", "email": "a@b.c", "dataset": fqn}))
+    monkeypatch.setattr(access_api, "log_use", lambda *a: None)
+
+
+def test_formats_offered_for_a_map_layer(apps):
+    _, acc, _, access_api, monkeypatch = apps
+    _signed_in(access_api, monkeypatch)
+    r = acc.get(f"/data/{FQN}/formats", params={"token": "t"}).json()
+    assert r["kind"] == "vector" and r["native"] == "geojson"
+    assert [f["id"] for f in r["formats"] if f["available"]] == ["geojson", "shapefile", "csv", "kml", "gpkg"]
+    assert r["formats"][0]["native"] is True
+    tif = next(f for f in r["formats"] if f["id"] == "geotiff")
+    assert tif["available"] is False and "map layer" in tif["reason"]
+
+
+@pytest.mark.parametrize("fmt,data_files", [
+    ("geojson", {"health_facilities.geojson"}),
+    ("shapefile", {"health_facilities.shp", "health_facilities.shx", "health_facilities.dbf",
+                   "health_facilities.prj", "health_facilities.cpg"}),
+    ("gpkg", {"health_facilities.gpkg"}),
+    ("kml", {"health_facilities.kml", "health_facilities.kmz"}),
+    ("csv", {"health_facilities.csv"}),
+])
+def test_download_map_layer_in_each_format(apps, fmt, data_files):
+    _, acc, _, access_api, monkeypatch = apps
+    _signed_in(access_api, monkeypatch)
+    r = acc.get(f"/data/{FQN}/download/{fmt}", params={"token": "t"})
+    assert r.status_code == 200, r.text
+    assert f'filename="health_facilities_{fmt}.zip"' in r.headers["content-disposition"]
+    files = _zip_bytes(r)
+    assert set(files) == data_files | {"health_facilities_metadata.json", "README.md"}
+    meta = json.loads(files["health_facilities_metadata.json"])
+    assert meta["distribution"]["records"] == 12
+    assert meta["distribution"]["format"] == {"geojson": "GeoJSON", "shapefile": "Shapefile", "gpkg": "GeoPackage",
+                                              "kml": "KML / KMZ", "csv": "CSV"}[fmt]
+    if fmt == "csv":
+        lines = files["health_facilities.csv"].decode("utf-8").lstrip("﻿").splitlines()
+        assert lines[0] == "id,name,level,beds,longitude,latitude,geometry_wkt"
+        assert lines[1].endswith("POINT (30.0612345678 -1.9441234567)")
+
+
+def test_gpkg_shapefile_kml_open_in_gdal(apps, tmp_path):
+    pyogrio = pytest.importorskip("pyogrio")
+    _, acc, _, access_api, monkeypatch = apps
+    _signed_in(access_api, monkeypatch)
+    for fmt, main in (("gpkg", "health_facilities.gpkg"), ("shapefile", "health_facilities.shp"),
+                      ("kml", "health_facilities.kml")):
+        out = tmp_path / fmt
+        out.mkdir()
+        for n, b in _zip_bytes(acc.get(f"/data/{FQN}/download/{fmt}", params={"token": "t"})).items():
+            (out / n).write_bytes(b)
+        info = pyogrio.read_info(out / main)
+        assert info["features"] == 12, fmt
+        if fmt != "kml":                       # GDAL's KML driver reports layers as "Unknown" type
+            assert info["geometry_type"] == "Point", fmt
+            assert "4326" in str(info["crs"]), fmt
+
+
+def test_gpkg_mixed_polygons_become_multipolygon(tmp_path):
+    pyogrio = pytest.importorskip("pyogrio")
+    import dataset_package
+    sq = [[[30, -2], [30.1, -2], [30.1, -1.9], [30, -1.9], [30, -2]]]
+    feats = [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": sq}, "properties": {"a": 1}},
+             {"type": "Feature", "geometry": {"type": "MultiPolygon", "coordinates": [sq]}, "properties": {"a": 2}},
+             {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[30, -2], [30.2, -2.1]]},
+              "properties": {"a": 3}}]
+    f = tmp_path / "x.gpkg"
+    f.write_bytes(dataset_package.to_gpkg(feats, "x"))
+    layers = {name: gtype for name, gtype in pyogrio.list_layers(f)}
+    assert layers == {"x_polygons": "MultiPolygon", "x_lines": "LineString"}
+
+
+def test_table_formats_and_refusals(apps):
+    _, acc, _, access_api, monkeypatch = apps
+    table = {"name": "population", "fullyQualifiedName": "x.population", "extension": {},
+             "columns": [{"name": "district", "dataType": "VARCHAR"}, {"name": "population", "dataType": "INT"}]}
+    monkeypatch.setattr(access_api, "om_table", lambda fqn: table)
+    _signed_in(access_api, monkeypatch, "x.population")
+    monkeypatch.setattr(access_api, "fetch", lambda fqn, limit, offset: (["district", "population"],
+                                                                         [["Huye", 381900], ["Gasabo", 879505]], 2))
+    menu = acc.get("/data/x.population/formats", params={"token": "t"}).json()["formats"]
+    assert [f["id"] for f in menu if f["available"]] == ["csv", "xlsx", "json"]
+    files = _zip_bytes(acc.get("/data/x.population/download/json", params={"token": "t"}))
+    assert json.loads(files["population.json"]) == [{"district": "Huye", "population": 381900},
+                                                    {"district": "Gasabo", "population": 879505}]
+    r = acc.get("/data/x.population/download/shapefile", params={"token": "t"})
+    assert r.status_code == 409 and "format conflict" in r.json()["detail"]
+    assert acc.get("/data/x.population/download/dwg", params={"token": "t"}).status_code == 400
+
+
+def test_raster_download_and_map_preview(apps, tmp_path, monkeypatch):
+    rasterio = pytest.importorskip("rasterio")
+    import numpy as np
+    from rasterio.transform import from_origin
+    _, acc, _, access_api, _ = apps
+    tif = tmp_path / "ndvi_2024.tif"
+    with rasterio.open(tif, "w", driver="GTiff", width=300, height=200, count=1, dtype="float32",
+                       crs="EPSG:32735", transform=from_origin(780000, 9800000, 30, 30)) as dst:
+        dst.write(np.random.rand(1, 200, 300).astype("float32"))
+    table = {"name": "ndvi_2024", "fullyQualifiedName": "x.ndvi_2024", "extension": {"filePath": str(tif)},
+             "tags": [{"tagFQN": "DataType.Raster"}], "columns": [{"name": "rast", "dataType": "UNKNOWN"}]}
+    monkeypatch.setattr(access_api, "om_table", lambda fqn: table)
+    _signed_in(access_api, monkeypatch, "x.ndvi_2024")
+    assert acc.get("/data/x.ndvi_2024/formats", params={"token": "t"}).json()["kind"] == "raster"
+    files = _zip_bytes(acc.get("/data/x.ndvi_2024/download/geotiff", params={"token": "t"}))
+    assert files["ndvi_2024.tif"] == tif.read_bytes()
+    assert "rasterio" in files["README.md"].decode()
+    assert set(files) == {"ndvi_2024.tif", "ndvi_2024_metadata.json", "README.md"}
+
+    import public_api
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(public_api, "find", lambda fqn: {"fqn": "x.ndvi_2024", "restricted": False})
+    monkeypatch.setenv("RASTER_PREVIEW_MAX_PX", "100")
+    import data_package
+    monkeypatch.setattr(data_package, "PREVIEW_MAX_PX", 100)
+    public_api._raster_cache.clear()
+    r = TestClient(public_api.app).get("/datasets/x.ndvi_2024/raster")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/tiff"
+    with rasterio.MemoryFile(r.content) as mem, mem.open() as src:
+        assert max(src.width, src.height) == 100 and src.crs.to_epsg() == 4326   # warped to WGS 84 for the map
+
+
+def test_native_format_from_catalogue_property(apps):
+    import dataset_package
+    t = dict(TABLE, extension={"format": "SHP"})
+    assert dataset_package.native_format(t) == "shapefile"
+    assert dataset_package.format_menu(t)[0]["id"] == "shapefile"
+    raster = {"name": "dem", "tags": [{"tagFQN": "DataType.Raster"}], "columns": [], "extension": {"format": "csv"}}
+    assert dataset_package.native_format(raster) == "geotiff"          # a wrong property is ignored
+    menu = dataset_package.format_menu(raster)
+    assert [f["id"] for f in menu if f["available"]] == ["geotiff"]
+    assert "only be delivered as GeoTIFF" in next(f for f in menu if f["id"] == "shapefile")["reason"]
+
+
+def test_vector_refuses_table_only_formats(apps):
+    _, acc, _, access_api, monkeypatch = apps
+    _signed_in(access_api, monkeypatch)
+    for fmt in ("xlsx", "json", "geotiff"):
+        r = acc.get(f"/data/{FQN}/download/{fmt}", params={"token": "t"})
+        assert r.status_code == 409 and "format conflict" in r.json()["detail"], fmt
+
+
+def test_kmz_holds_doc_kml(apps):
+    import io, zipfile
+    _, acc, _, access_api, monkeypatch = apps
+    _signed_in(access_api, monkeypatch)
+    files = _zip_bytes(acc.get(f"/data/{FQN}/download/kml", params={"token": "t"}))
+    kmz = zipfile.ZipFile(io.BytesIO(files["health_facilities.kmz"]))
+    assert kmz.namelist() == ["doc.kml"] and kmz.read("doc.kml") == files["health_facilities.kml"]

@@ -21,7 +21,11 @@ Endpoints
     GET  /data/{fqn}/download.csv?token=       the whole table as CSV
     GET  /data/{fqn}/preview?token=            first 10 rows
     GET  /data/{fqn}/download.geojson?token=   the whole layer as GeoJSON, with geometry (EPSG:4326)
-    GET  /data/{fqn}/download.zip?token=       data (built-in format) + metadata JSON/CSV + README, zipped
+    GET  /data/{fqn}/download.zip?token=       data (built-in format) + metadata.json + README.md, zipped
+    GET  /data/{fqn}/formats?token=            formats offered for this dataset (vector / table / raster)
+    GET  /data/{fqn}/download/{fmt}?token=     the same ZIP with the data in the chosen format:
+                                               geojson shapefile csv kml gpkg (vector data),
+                                               geotiff (raster data), csv xlsx json (plain tables)
     GET  /package/{token}/{n}                  dataset n of an approved data request: Excel (tables)
                                                or zip with GeoJSON + Shapefile + metadata.json
     GET  /package/{token}                      all datasets of the request in one download
@@ -975,8 +979,7 @@ def download_geojson(fqn: str, token: str = Query(...)):
 # The "Download" button on the public portal. The ZIP holds (see dataset_package.py):
 #     <name>.<geojson|csv>   the data in its own (built-in) format
 #     <name>_metadata.json   catalogue metadata, machine-readable
-#     <name>_metadata.csv    the same metadata as a table
-#     README.txt             a plain-language description of the whole dataset
+#     README.md              a description of the dataset, its columns and how to open it
 import dataset_package
 
 builtin_format = dataset_package.builtin_format
@@ -984,7 +987,7 @@ builtin_format = dataset_package.builtin_format
 
 @app.get("/data/{fqn}/download.zip")
 def download_zip(fqn: str, token: str = Query(...)):
-    """The dataset in its built-in format, its metadata (JSON + CSV) and a README, zipped."""
+    """The dataset in its built-in format, its metadata (JSON) and a README.md, zipped."""
     db, req = find_token(token)
     if req["dataset"] != fqn:
         raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
@@ -1007,6 +1010,75 @@ def download_zip(fqn: str, token: str = Query(...)):
     log_use(db, req, f"/data/{fqn}/download.zip", records)
     return Response(body, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
+
+
+# ------------------------------------------------- dataset in a format the visitor chooses
+# The format drop-down on the portal's Download sub-tab. Same ZIP layout as above, with vector
+# data as GeoJSON, Shapefile, CSV, KML/KMZ or GeoPackage, and raster data as GeoTIFF.
+@app.get("/data/{fqn}/formats")
+def download_formats(fqn: str, token: str = Query(...)):
+    """The formats this dataset can be downloaded in (depends on vector / table / raster)."""
+    _, req = find_token(token)
+    if req["dataset"] != fqn:
+        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    table = om_table(fqn)
+    return {"kind": dataset_package.dataset_kind(table), "native": dataset_package.native_format(table),
+            "formats": dataset_package.format_menu(table)}
+
+
+@app.get("/data/{fqn}/download/{fmt}")
+def download_as(fqn: str, fmt: str, token: str = Query(...)):
+    """<name>_<fmt>.zip: the data in format fmt + <name>_metadata.json + README.md."""
+    db, req = find_token(token)
+    if req["dataset"] != fqn:
+        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    fmt = fmt.lower().removesuffix(".zip")
+    table = om_table(fqn)
+    menu = {f["id"]: f for f in dataset_package.format_menu(table)}
+    if fmt not in menu:
+        raise HTTPException(400, f"Download not possible: {fmt} is not a format this portal delivers. "
+                                 f"Choose one of: {', '.join(f['label'] for f in menu.values() if f['available'])}.")
+    if not menu[fmt]["available"]:
+        raise HTTPException(409, f"Download not possible (format conflict): {menu[fmt]['reason']} Available: "
+                                 f"{', '.join(f['label'] for f in menu.values() if f['available'])}.")
+    kind = dataset_package.dataset_kind(table)
+    public = without_hidden(table)
+    try:
+        if kind == "raster":
+            import data_package
+            try:
+                data = data_package.read_dataset(table)
+            except data_package.PackageError as e:
+                raise HTTPException(503, f"The image could not be read: {e}")
+            if not data.get("raster"):
+                raise HTTPException(503, "This dataset is tagged as an image, but no raster was found on the server.")
+            body, file_name, records = dataset_package.build_export(public, "geotiff", raster=data["raster"], req=req)
+        elif kind == "vector":
+            try:
+                feats, total = read_geojson(table, MAX_ROWS)
+            except HTTPException as e:
+                if e.status_code not in (404, 503) or fmt not in ("csv", "xlsx", "json"):
+                    # 503, not 404: a plain 404 tells the portal this route does not exist
+                    raise HTTPException(503 if e.status_code == 404 else e.status_code,
+                                        f"{e.detail} Try CSV for the attribute table.")
+                cols, rows, total = fetch(fqn, MAX_ROWS, 0)       # attributes only
+                body, file_name, records = dataset_package.build_export(
+                    public, fmt, cols=cols, rows=rows, total=total, req=req, max_rows=MAX_ROWS,
+                    note=f"Geometry was not available on the server ({e.detail}), so only the attributes are included.")
+            else:
+                body, file_name, records = dataset_package.build_export(
+                    public, fmt, features=feats, total=total, req=req, max_rows=MAX_ROWS)
+        else:
+            cols, rows, total = fetch(fqn, MAX_ROWS, 0)
+            body, file_name, records = dataset_package.build_export(
+                public, fmt, cols=cols, rows=rows, total=total, req=req, max_rows=MAX_ROWS)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(422, str(e))
+    log_use(db, req, f"/data/{fqn}/download.zip", records)
+    return Response(body, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
+
+
 def _page(title, text, status):
     return HTMLResponse(status_code=status, content=(
         '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:60px auto;color:#1D2A35">'
