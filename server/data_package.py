@@ -69,7 +69,7 @@ def read_dataset(table):
     import access_api as A
     item = (table.get("extension") or {}).get("agolItemId")
     if item:
-        return _read_agol(A, item)
+        return _read_agol(A, table)
     path = raster_file(table)
     if path:
         return {"raster": {"path": path, "ext": os.path.splitext(path)[1].lower() or ".tif"}}
@@ -455,25 +455,20 @@ def _read_export(A, name):
     return _from_features(feats)
 
 
-def _read_agol(A, item_id):
+def _read_agol(A, table):
     import requests
-    token = os.environ.get("AGOL_TOKEN")
-    if not token:
-        if not (A.AGOL_USER and A.AGOL_PASSWORD):
-            raise PackageError("ArcGIS credentials are not set on the data service.")
-        token = requests.post(f"{A.AGOL}/sharing/rest/generateToken", timeout=30, data={
-            "username": A.AGOL_USER, "password": A.AGOL_PASSWORD, "referer": A.AGOL,
-            "expiration": 60, "f": "json"}).json().get("token")
-    meta = requests.get(f"{A.AGOL}/sharing/rest/content/items/{item_id}", timeout=30,
-                        params={"f": "json", "token": token}).json()
-    url = meta.get("url")
-    if not url:
-        raise PackageError("That ArcGIS item has no service URL.")
+    import arcgis_sources
+    try:
+        src, token, url = arcgis_sources.open_layer(table)
+    except (arcgis_sources.SignInError, LookupError) as e:
+        raise PackageError(str(e))
     feats, offset = [], 0
     while len(feats) < MAX_ROWS:
-        page = requests.get(f"{url}/0/query", timeout=120, params={
+        page = requests.get(f"{url}/query", timeout=120, headers=arcgis_sources.headers(src), params={
             "where": "1=1", "outFields": "*", "returnGeometry": "true", "outSR": 4326,
             "resultOffset": offset, "resultRecordCount": 2000, "f": "geojson", "token": token}).json()
+        if page.get("error"):
+            raise PackageError(f"{src.label}: {page['error'].get('message')}")
         batch = page.get("features") or []
         feats += batch
         offset += len(batch)
