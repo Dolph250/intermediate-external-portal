@@ -68,6 +68,8 @@ def read_dataset(table):
     `geometries` is None for tables without a geometry column."""
     import access_api as A
     item = (table.get("extension") or {}).get("agolItemId")
+    if item and is_agol_raster(table):
+        return {"raster": agol_raster(table)}
     if item:
         return _read_agol(A, table)
     path = raster_file(table)
@@ -302,6 +304,8 @@ def raster_preview(table, max_px=None):
     PostGIS raster -> tiles shrunk and merged in the database, in WGS 84 when possible."""
     import access_api as A
     max_px = max_px or PREVIEW_MAX_PX
+    if is_agol_raster(table):
+        return agol_raster(table, max_px)["bytes"]
     path = raster_file(table)
     if path:
         return _file_preview(path, max_px)
@@ -453,6 +457,105 @@ def _read_export(A, name):
     with gzip.open(path, "rt", encoding="utf-8") as fh:
         feats = json.load(fh).get("features", [])[:MAX_ROWS]
     return _from_features(feats)
+
+
+# ------------------------------------------------- images published on ArcGIS (GeoHub, DISA)
+RASTER_EXPORT_MAX_PX = int(os.environ.get("RASTER_EXPORT_MAX_PX", "8000"))
+
+
+def is_agol_raster(table):
+    """An image catalogued from ArcGIS (agol_ingest.py / Catalogue GeoHub set agolKind = raster)."""
+    ext = table.get("extension") or {}
+    kind = ext.get("agolKind")
+    kind = (kind[0] if kind else "") if isinstance(kind, list) else kind
+    return bool(ext.get("agolItemId")) and str(kind or "").lower() == "raster"
+
+
+def _wgs84_box(item):
+    e = item.get("extent")
+    if isinstance(e, list) and len(e) == 2:
+        (x0, y0), (x1, y1) = e
+        return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
+    return None
+
+
+def agol_raster(table, max_px=None):
+    """A GeoTIFF of an image published on ArcGIS, read with the server's account for that
+    organisation (the token never leaves it).
+      image service      exportImage: the original pixel values and bands, in its own projection
+      map image layer    export: the image as drawn on ArcGIS (colours, not the pixel values)
+    At most max_px (default RASTER_EXPORT_MAX_PX, and the service's own limit) on the longest side."""
+    import requests
+    import arcgis_sources
+    ext = table.get("extension") or {}
+    item_id = ext.get("agolItemId")
+    item_id = item_id[0] if isinstance(item_id, list) else item_id
+    src = arcgis_sources.for_table(table)
+    try:
+        tok = arcgis_sources.token(src)
+    except arcgis_sources.SignInError as e:
+        raise PackageError(str(e))
+    H = arcgis_sources.headers(src)
+
+    def get(url, **p):
+        d = requests.get(url, params={"f": "json", "token": tok, **p}, headers=H, timeout=120).json()
+        if isinstance(d, dict) and d.get("error"):
+            raise PackageError(f"{src.label}: {d['error'].get('message') or 'error'}")
+        return d
+
+    item = get(f"{src.base}/sharing/rest/content/items/{item_id}")
+    url = (item.get("url") or "").rstrip("/")
+    if not url:
+        raise PackageError("the ArcGIS item has no image service behind it")
+    if arcgis_sources.for_url(url) is not src:
+        raise PackageError(f"the image is published on another server ({url.split('/')[2]}); it cannot be read from here")
+    want = max_px or RASTER_EXPORT_MAX_PX
+    if url.endswith("ImageServer"):
+        info = get(url)
+        e, sr = info.get("extent") or {}, (info.get("extent") or {}).get("spatialReference") or {}
+        px, py = float(info.get("pixelSizeX") or 0), float(info.get("pixelSizeY") or 0)
+        w = (e["xmax"] - e["xmin"]) / px if px else want
+        h = (e["ymax"] - e["ymin"]) / py if py else want
+        capw, caph = min(want, int(info.get("maxImageWidth") or want)), min(want, int(info.get("maxImageHeight") or want))
+        how, op, extra = "image service: original pixel values", "exportImage", {
+            "interpolation": "RSP_NearestNeighbor", "format": "tiff"}
+        bands = [{"band": b, "name": None, "pixelType": info.get("pixelType"), "noData": None}
+                 for b in range(1, int(info.get("bandCount") or 1) + 1)]
+    else:                                          # map image layer made of a raster
+        lid = arcgis_sources.layer_of(table)
+        svc, lyr = get(url), get(f"{url}/{lid}")
+        e = lyr.get("extent") or svc.get("fullExtent") or {}
+        sr = e.get("spatialReference") or svc.get("spatialReference") or {}
+        w, h = e["xmax"] - e["xmin"], e["ymax"] - e["ymin"]
+        capw, caph = min(want, int(svc.get("maxImageWidth") or 4096)), min(want, int(svc.get("maxImageHeight") or 4096))
+        how, op, extra = "map image: colours as drawn on ArcGIS, not the original pixel values", "export", {
+            "layers": f"show:{lid}", "format": "tiff", "transparent": "true", "dpi": 96}
+        bands = [{"band": b, "name": n, "pixelType": "U8", "noData": None}
+                 for b, n in ((1, "red"), (2, "green"), (3, "blue"), (4, "alpha"))]
+    if not url.endswith("ImageServer"):            # a drawing has no native cell size: fill the size limit
+        side = min(capw, caph)
+        w, h = (side, side * h / w) if w >= h else (side * w / h, side)
+        capw = caph = side
+    scale = max(w / capw, h / caph, 1.0)
+    W, Hh = max(1, int(round(w / scale))), max(1, int(round(h / scale)))
+    wkid = sr.get("latestWkid") or sr.get("wkid")
+    r = requests.get(f"{url}/{op}", headers=H, timeout=300, params={
+        "bbox": f"{e['xmin']},{e['ymin']},{e['xmax']},{e['ymax']}", "bboxSR": wkid, "imageSR": wkid,
+        "size": f"{W},{Hh}", "f": "image", "token": tok, **extra})
+    blob = r.content
+    if r.status_code != 200 or not blob[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
+        try:
+            msg = r.json().get("error", {}).get("message")
+        except ValueError:
+            msg = None
+        raise PackageError(f"{src.label} did not return a GeoTIFF for this image ({msg or 'HTTP ' + str(r.status_code)})")
+    note = (f"Source: {how}." + (f" Reduced to {W} x {Hh} pixels (the full image is larger than the "
+                                 f"{max(capw, caph)} px this download allows); ask the owner for the full file."
+                                 if scale > 1.0 else ""))
+    return {"bytes": blob, "ext": ".tif", "note": note,
+            "info": {"srid": wkid, "bandCount": len(bands), "bands": bands, "source": how,
+                     "pixelSize": [(e["xmax"] - e["xmin"]) / W, (e["ymax"] - e["ymin"]) / Hh], "size": [W, Hh],
+                     "extentWGS84": _wgs84_box(item)}}
 
 
 def _read_agol(A, table):

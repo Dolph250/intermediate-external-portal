@@ -1048,7 +1048,8 @@ def download_as(fqn: str, fmt: str, token: str = Query(...)):
                 raise HTTPException(503, f"The image could not be read: {e}")
             if not data.get("raster"):
                 raise HTTPException(503, "This dataset is tagged as an image, but no raster was found on the server.")
-            body, file_name, records = dataset_package.build_export(public, "geotiff", raster=data["raster"], req=req)
+            body, file_name, records = dataset_package.build_export(public, "geotiff", raster=data["raster"], req=req,
+                                                                    note=data["raster"].get("note"))
         elif kind == "vector":
             try:
                 feats, total = read_geojson(table, MAX_ROWS)
