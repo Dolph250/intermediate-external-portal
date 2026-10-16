@@ -9,7 +9,7 @@ import { accountsApi } from '../store/endpoints/accounts'
 import { accessApi } from '../store/endpoints/access'
 import { assistantApi } from '../store/endpoints/assistant'
 import { mapReq } from '../store/requests'
-import { ACCESS_API } from '../config/services'
+import { ACCESS_API, API } from '../config/services'
 import type { User } from '../store/types'
 
 export { API, ACCESS_API, ASSISTANT, CHAT_ENABLED, getToken, setToken } from '../config/services'
@@ -51,6 +51,14 @@ export const getDataRows = run(accessApi.endpoints.getDataRows)
 // format: 'csv' (attributes) or 'geojson' (attributes + geometry, EPSG:4326)
 export const downloadUrl = (fqn: string, token: string, format = 'csv'): string =>
   `${ACCESS_API}/data/${fqn}/download.${format}?token=${encodeURIComponent(token)}`
+
+// The dataset in a format the visitor picks on the Download sub-tab, zipped with its metadata:
+// geojson shapefile gpkg kml csv xlsx (map layers) | csv xlsx json (tables) | geotiff (images)
+export const downloadAsUrl = (fqn: string, token: string, format: string): string =>
+  `${ACCESS_API}/data/${fqn}/download/${encodeURIComponent(format)}?token=${encodeURIComponent(token)}`
+
+// A light GeoTIFF of an image dataset, drawn on the Visualize map (public_api.py)
+export const rasterUrl = (fqn: string): string => `${API}/datasets/${encodeURIComponent(fqn)}/raster`
 
 // ---- "Ask the data" (assistant_api.py: GPT with free Llama / Qwen fallback)
 export const askTheData = run(assistantApi.endpoints.askTheData)

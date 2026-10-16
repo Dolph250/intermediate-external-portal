@@ -6,6 +6,7 @@ import {
   mdiEmailOutline, mdiPhoneOutline, mdiMenu, mdiSatelliteVariant, mdiFlash, mdiRadioTower, mdiBus,
   mdiWater, mdiSchool, mdiMapOutline, mdiLinkedin, mdiFacebook, mdiWhatsapp, mdiInstagram,
   mdiYoutube, mdiDotsVertical, mdiApi, mdiInformationOutline, mdiTrendingUp,
+  mdiImageOutline, mdiMagnifyPlusOutline, mdiVectorPolygon, mdiTable,
 } from '@mdi/js'
 
 // Material Design Icons (@mdi/js). Only the icons listed here end up in the build.
@@ -20,6 +21,8 @@ const PATHS = {
   pin: mdiMapMarkerOutline, mail: mdiEmailOutline, phone: mdiPhoneOutline, menu: mdiMenu,
   satellite: mdiSatelliteVariant, api: mdiApi, info: mdiInformationOutline, trending: mdiTrendingUp,
   dots: mdiDotsVertical,
+  // map layers and downloads
+  image: mdiImageOutline, zoomin: mdiMagnifyPlusOutline, vector: mdiVectorPolygon, table: mdiTable,
   // themes
   flash: mdiFlash, tower: mdiRadioTower, bus: mdiBus, water: mdiWater, school: mdiSchool, map: mdiMapOutline,
   // brands

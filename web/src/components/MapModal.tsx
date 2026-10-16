@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import Icon from './Icon'
-import { getMapGeojson } from '../services/api'
+import { getMapGeojson, rasterUrl } from '../services/api'
+import { secureFetch } from '../store/baseQuery'
+import { datasetKind } from './getdata/zipDownload'
 import { themeOf } from '../data/themes'
 
-// Map preview of a dataset (the layer exported for the map), on OpenStreetMap.
+// Map preview of a dataset on a basemap: the features of a vector dataset, or the image of a
+// raster dataset (a GeoTIFF from GET /datasets/{fqn}/raster, drawn in the browser by gis.ts).
 export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?: any; children?: any }) {
   const box = useRef(null)
   const [state, setState] = useState('loading')
   const [count, setCount] = useState(0)
+  const [raster, setRaster] = useState(null)       // { bands, crs } once an image is drawn
 
   useEffect(() => {
     if (!dataset) return
@@ -36,7 +40,37 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
     L.control.scale({ imperial: false }).addTo(map)
     map.on('baselayerchange', (e) => { try { localStorage.setItem('rsa-portal-basemap', e.name) } catch {} })
     let cancelled = false
-    getMapGeojson(dataset.fqn)
+    if (datasetKind(dataset) === 'raster') {
+      (async () => {
+        try {
+          const r = await secureFetch(rasterUrl(dataset.fqn))
+          if (!r.ok) {
+            let detail = null
+            try { detail = (await r.json()).detail } catch {}
+            throw new Error(r.status === 404 && (!detail || detail === 'Not Found')
+              ? 'Raster map needs the updated portal server' : (typeof detail === 'string' ? detail : `Image not available (${r.status})`))
+          }
+          const buf = await r.arrayBuffer()
+          const gis = await import('./getdata/gis')
+          const src = await gis.readGeoTiff(buf, dataset.name || dataset.title)
+          if (cancelled) return
+          const out = gis.renderRaster(src, gis.defaultStyle(src))
+          map.createPane('rasters').style.zIndex = '350'
+          const ov = L.imageOverlay(out.url, out.bounds, { pane: 'rasters', className: 'raster-pixels' }).addTo(map)
+          map.fitBounds(ov.getBounds(), { padding: [20, 20] })
+          map.on('click', (e: L.LeafletMouseEvent) => {
+            const v = gis.pixelAt(src, e.latlng.lat, e.latlng.lng)
+            if (!v) return
+            const rows = v.map((x, i) => `<tr><th>${src.bandNames[i]}</th><td>${Number.isFinite(x) ? x.toLocaleString() : 'no data'}</td></tr>`).join('')
+            L.popup().setLatLng(e.latlng).setContent(`<table class="map-pop">${rows}</table>`).openOn(map)
+          })
+          setRaster({ bands: src.bands.length, crs: src.crsLabel })
+          setState('ready')
+        } catch (e) {
+          if (!cancelled) setState(e.message || 'Map not available')
+        }
+      })()
+    } else getMapGeojson(dataset.fqn)
       .then((gj) => {
         if (cancelled) return
         const layer = L.geoJSON(gj, {
@@ -66,7 +100,9 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
       <div className="modal map-modal" role="dialog" aria-label={`Map of ${dataset.title}`} onClick={(e) => e.stopPropagation()}>
         <header>
           <div><b>{dataset.title}</b>
-            <span>{state === 'ready' ? `${count.toLocaleString()} features · click one for details` : state === 'loading' ? 'Loading map…' : state}</span></div>
+            <span>{state === 'ready'
+              ? (raster ? `Image · ${raster.bands} band${raster.bands > 1 ? 's' : ''} · click it for pixel values` : `${count.toLocaleString()} features · click one for details`)
+              : state === 'loading' ? 'Loading map…' : state}</span></div>
           <button onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </header>
         <div ref={box} className="map-box" />

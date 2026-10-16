@@ -13,6 +13,7 @@ data steward approves the request in the internal GeoHub portal.
     GET  /datasets/{fqn}                 one dataset: columns, tags, stats
     GET  /datasets/{fqn}/sample          first rows: 10 if >30 rows, else 5 (not for restricted)
     GET  /datasets/{fqn}/map?limit=      features with geometry for the "Visualize" map (not for restricted)
+    GET  /datasets/{fqn}/raster          a light GeoTIFF of an image dataset for the map (not for restricted)
     POST /datasets/{fqn}/view            {visitor}   counts one view per visitor per day
     POST /datasets/{fqn}/share           {platform}  counts a share
     POST /auth/signup                    {firstName,lastName,email,phone,organisation,password}
@@ -37,6 +38,8 @@ Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_PORTAL_ORIGINS allowed browser origins (default *)
     PUBLIC_MAP_LIMIT      most features drawn on the "Visualize" map (default 5000)
     PUBLIC_MAP_FIELDS     attribute columns shown in map pop-ups (default 6); the full table needs a download
+    RASTER_PREVIEW_MAX_PX longest side of the image drawn on the map (default 2048); RASTER_PREVIEW_MAX_MB
+                          largest raster file sent as-is when rasterio is not installed (default 80)
     ACCESS_STORE, ACCESS_PUBLIC_URL  shared with access_api.py (same request queue)
 
 Run locally:   python public_api.py init-db      (once)
@@ -586,6 +589,7 @@ def _with_stats(rows):
                     "downloads": a.get("calls", 0),
                     # same sources as GET /datasets/{fqn}/map: ArcGIS item, exported layer file, PostGIS
                     "hasMap": not r["restricted"] and (r.get("arcgis") or _layer_file(r["fqn"]) is not None
+                                                        or r.get("dataType") == "Raster"
                                                         or os.environ.get("PG_ENABLED", "1") != "0")})
     return out
 
@@ -642,7 +646,15 @@ def dataset(fqn: str):
     detail["descriptionBlocks"] = _blocks(t.get("description"))
     detail["provider"] = _provider(t.get("extension"))
     detail["arcgis"] = bool((t.get("extension") or {}).get("agolItemId"))
-    detail["format"] = access.builtin_format(t)     # file type inside the download ZIP
+    detail["format"] = access.builtin_format(t)     # file type inside the default download ZIP
+    try:                                             # vector / table / raster, and the formats offered
+        detail["kind"] = access.dataset_package.dataset_kind(t)
+        detail["downloadFormats"] = access.dataset_package.format_menu(t)   # all formats, with available/native
+        detail["nativeFormat"] = access.dataset_package.native_format(t)
+    except Exception:                                # noqa: BLE001 - never break the dataset page
+        detail["kind"] = "vector" if detail["format"] == "geojson" else "table"
+    if detail["kind"] == "raster":
+        detail["hasMap"] = not row["restricted"]
     return detail
 
 
@@ -739,6 +751,43 @@ def map_layer(fqn: str, limit: int = MAP_LIMIT):
     feats, total = access.read_geojson(table, max(1, min(limit, MAP_LIMIT)), round_to=5, fields=fields)
     return {"type": "FeatureCollection", "features": feats, "fields": fields,
             "total": total, "truncated": total > len(feats)}
+
+
+_raster_cache = {}
+_raster_lock = threading.Lock()
+RASTER_CACHE_SECONDS = int(os.environ.get("RASTER_PREVIEW_CACHE_SECONDS", "3600"))
+
+
+@app.get("/datasets/{fqn}/raster")
+def raster_layer(fqn: str):
+    """A light GeoTIFF (at most RASTER_PREVIEW_MAX_PX on its longest side, original pixel values,
+    all bands) of an image dataset. The portal map reads it in the browser, like ArcGIS Pro reads
+    a .tif: bands, colour stretch and pixel values on click. The full image is the signed-in download."""
+    import data_package
+    from fastapi.responses import Response
+    row = find(fqn)
+    if row["restricted"]:
+        raise HTTPException(403, "The map is not shown for restricted datasets.")
+    table = access.om_table(row["fqn"])
+    _guard(row, table)
+    if not access.dataset_package.is_raster(table):
+        raise HTTPException(404, "This dataset is not an image; its features are at /map.")
+    with _raster_lock:
+        hit = _raster_cache.get(row["fqn"])
+    if not hit or time.time() - hit[0] > RASTER_CACHE_SECONDS:
+        try:
+            blob = data_package.raster_preview(table)
+        except data_package.PackageError as e:
+            raise HTTPException(503, f"The image could not be prepared for the map: {e}")
+        hit = (time.time(), blob)
+        with _raster_lock:
+            if len(_raster_cache) >= 6:
+                _raster_cache.pop(next(iter(_raster_cache)))
+            _raster_cache[row["fqn"]] = hit
+    name = row["fqn"].split(".")[-1]
+    return Response(hit[1], media_type="image/tiff",
+                    headers={"Content-Disposition": f'inline; filename="{name}_preview.tif"',
+                             "Cache-Control": "public, max-age=600"})
 
 
 @app.post("/datasets/{fqn}/view")
