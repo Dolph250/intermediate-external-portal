@@ -778,6 +778,9 @@ def map_layer(fqn: str, limit: int = MAP_LIMIT):
         raise HTTPException(403, "The map is not shown for restricted datasets.")
     table = access.om_table(row["fqn"])
     _guard(row, table)
+    if access.dataset_package.is_raster(table):   # an image has no features; the map reads /raster
+        return {"type": "FeatureCollection", "features": [], "fields": [], "total": 0, "truncated": False,
+                "raster": True}
     fields = [c["name"] for c in table.get("columns") or []
               if (c.get("dataType") or "").upper() not in NON_ATTRIBUTE_TYPES
               and c["name"].lower() not in access.GEOM_NAMES

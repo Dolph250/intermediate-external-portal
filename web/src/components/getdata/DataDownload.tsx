@@ -5,7 +5,34 @@ import Loader from '../Loader'
 import CodeSnippets from '../CodeSnippets'
 import { useAuth } from '../../context/AuthContext'
 import { getMyAccess, requestAccess } from '../../services/api'
-import { datasetKind, downloadDatasetAs, formatsFor } from './zipDownload'
+import { datasetKind, downloadDatasetAs, formatsFor, type DownloadProgress } from './zipDownload'
+
+const mb = (n: number) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0)
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+
+// The download's progress: a moving bar while the server prepares the file, then % and MB.
+function DownloadBar({ p, started }: { p: DownloadProgress | null; started: number }) {
+  const [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t) }, [])
+  if (!p) return null
+  const secs = Math.round((Date.now() - started) / 1000)
+  const pct = p.phase === 'downloading' && p.total ? Math.min(100, Math.round((p.loaded || 0) / p.total * 100)) : null
+  return (
+    <div className="dl-progress" role="status" aria-live="polite">
+      <div className={`dl-track${pct == null ? ' indeterminate' : ''}`}
+           role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}>
+        <div className="dl-fill" style={pct == null ? undefined : { width: `${pct}%` }} />
+      </div>
+      <p className="muted small">
+        {p.phase === 'preparing'
+          ? <>Preparing the file on the server… {clock(secs)}. Images can take a few minutes; keep this page open.</>
+          : pct != null
+            ? <>Downloading… <b>{pct}%</b> ({mb(p.loaded || 0)} of {mb(p.total)} MB)</>
+            : <>Downloading… {mb(p.loaded || 0)} MB received</>}
+      </p>
+    </div>
+  )
+}
 
 const PURPOSES = [
   ['ACADEMIA', 'Academic research or teaching'], ['GOVERNMENT_USE', 'Government planning'],
@@ -74,11 +101,13 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
   const formats = formatsFor(d)
   const native = formats.find((f) => f.native) || formats[0]
   const sel = formats.find((f) => f.id === picked) || native
+  const [progress, setProgress] = useState<DownloadProgress | null>(null)
+  const [started, setStarted] = useState(0)
   const get = async () => {
-    setZipping(true); setZipErr(null)
-    try { await downloadDatasetAs(d, { ...mine, email: mine.email || user.email }, sel.id) }
+    setZipping(true); setZipErr(null); setStarted(Date.now()); setProgress({ phase: 'preparing' })
+    try { await downloadDatasetAs(d, { ...mine, email: mine.email || user.email }, sel.id, setProgress) }
     catch (e) { setZipErr(e.message || 'The download failed.') }
-    finally { setZipping(false) }
+    finally { setZipping(false); setProgress(null) }
   }
 
   if (mine && mine.token) {
@@ -103,15 +132,17 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
               </select>
             </label>
             <button type="button" className="btn btn-primary" disabled={zipping} aria-busy={zipping} onClick={get}>
-              <Icon name="download" size={17} /> {zipping ? 'Preparing the ZIP…' : `Download ${sel.label}`}
+              <Icon name="download" size={17} /> {zipping ? (progress?.phase === 'downloading' ? 'Downloading…' : 'Preparing the ZIP…') : `Download ${sel.label}`}
             </button>
           </div>
+          {zipping && <DownloadBar p={progress} started={started} />}
           <p className="muted small format-about">{sel.about}</p>
           <div className="format-contents">
             <b><code>{name}_{sel.id}.zip</code> contains</b>
             <ul>
               <li>{(DATA_FILES[sel.id] || [`.${sel.ext}`]).map((x) => <code key={x}>{name}{x}</code>)} <span className="muted">the data</span></li>
-              <li><code>{name}_metadata.json</code> <span className="muted">the metadata (JSON)</span></li>
+              <li><code>{name}_metadata.json</code> <span className="muted">the metadata (JSON): description, summary, attributes, properties</span></li>
+              <li><code>{name}_attributes.csv</code> <span className="muted">the attributes and what they mean (opens in Excel)</span></li>
               <li><code>README.md</code> <span className="muted">the dataset, its columns, and how to open the file</span></li>
             </ul>
           </div>

@@ -93,7 +93,28 @@ export function formatsFor(d): DownloadFormat[] {
 }
 
 // ---------------------------------------------------------------- the download
-export async function downloadDatasetAs(d, access, format: string) {
+// Progress of a download: 'preparing' while the server builds the file (size unknown yet),
+// then 'downloading' with bytes received / total.
+export interface DownloadProgress { phase: 'preparing' | 'downloading'; loaded?: number; total?: number }
+
+async function readWithProgress(r: Response, onProgress?: (p: DownloadProgress) => void): Promise<Blob> {
+  const total = Number(r.headers.get('Content-Length')) || 0
+  if (!onProgress || !r.body) return r.blob()
+  const reader = r.body.getReader()
+  const parts: BlobPart[] = []
+  let loaded = 0
+  onProgress({ phase: 'downloading', loaded, total })
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    parts.push(value)
+    loaded += value.length
+    onProgress({ phase: 'downloading', loaded, total })
+  }
+  return new Blob(parts, { type: r.headers.get('Content-Type') || 'application/zip' })
+}
+
+export async function downloadDatasetAs(d, access, format: string, onProgress?: (p: DownloadProgress) => void) {
   const name = d.name || d.fqn.split('.').pop()
   const choice = formatsFor(d).find((f) => f.id === format)
   if (!choice) {
@@ -102,8 +123,9 @@ export async function downloadDatasetAs(d, access, format: string) {
       + `${kind === 'raster' ? 'raster dataset (GeoTIFF only)' : kind === 'vector' ? 'vector dataset' : 'table'}.`)
   }
   try {
+    onProgress?.({ phase: 'preparing' })
     const r = await get(downloadAsUrl(d.fqn, access.token, format))
-    save(await r.blob(), `${name}_${format}.zip`)
+    save(await readWithProgress(r, onProgress), `${name}_${format}.zip`)
     return
   } catch (e) {
     if (!e.missingRoute) throw e                // a real answer from the server (access, data): show it

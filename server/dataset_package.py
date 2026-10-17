@@ -44,6 +44,56 @@ INTERNAL = {p.strip() for p in os.environ.get(
     "ACCESS_INTERNAL_PROPERTIES", "agolItemId,portalStatus").split(",") if p.strip()}
 
 
+# Custom properties that describe people or internal workflow: never in a download.
+PRIVATE = {"agolItemId", "agolUrl", "agolOwner", "geohubCataloguedBy", "geohubUpdatedBy", "isReady",
+           "portalStatus", "coverImage"}
+_PRIVATE_RX = re.compile(r"email|phone|contact|token|password|secret|user|cataloguedby|updatedby|owner", re.I)
+
+
+def public_properties(ext):
+    """Custom properties safe to hand out: no person names / accounts / internal flags; lists flattened."""
+    out = {}
+    for k, v in (ext or {}).items():
+        if k in INTERNAL or k in PRIVATE or _PRIVATE_RX.search(k):
+            continue
+        if isinstance(v, list):
+            v = ", ".join(str(x) for x in v)
+        if v not in (None, ""):
+            out[k] = v
+    return out
+
+
+def _html_text(text):
+    import html as _h
+    t = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h\d>", "\n", text or "")
+    t = _h.unescape(re.sub(r"<[^>]+>", "", t))
+    t = re.sub(r"[ \t]+", " ", t)
+    return re.sub(r"\n\s*\n+", "\n", t).strip()
+
+
+def description_parts(text):
+    """(plain description, {label: value}) - the labelled lines of the RSA format
+    ("Features covered: ...", "Data provider: ...") become a dictionary."""
+    plain = _html_text(text)
+    summary = {}
+    for line in plain.split("\n"):
+        m = re.match(r"^([A-Z][A-Za-z ,()/-]{2,40}):\s+(.+)$", line.strip())
+        if m:
+            summary[m.group(1).strip()] = m.group(2).strip()
+    return plain, summary
+
+
+def attributes_csv(meta):
+    """<name>_attributes.csv: one row per attribute (column / band), for Excel."""
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["attribute", "type", "description", "in the data file"])
+    for c in meta.get("columns") or []:
+        w.writerow([c.get("name"), c.get("type") or "", c.get("description") or "",
+                    "yes" if c.get("inFile") is True else (c.get("inFile") or "no")])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
 # ------------------------------------------------------------------ helpers
 def is_geometry(col):
     return (col.get("dataType") or "").upper() in GEOMETRY_TYPES or col["name"].lower() in GEOM_NAMES
@@ -251,12 +301,13 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
     data_file = next(iter(files))
     tags = [t.get("tagFQN") for t in table.get("tags") or [] if t.get("tagFQN")]
     service = table.get("service") or {}
-    ext = {k: v for k, v in (table.get("extension") or {}).items() if k not in INTERNAL}
+    ext = public_properties(table.get("extension"))
+    plain_desc, summary = description_parts(table.get("description"))
     profile = profile or {}
     columns = []
     for c in table.get("columns") or []:
         col = {"name": c["name"], "type": c.get("dataTypeDisplay") or c.get("dataType"),
-               "description": c.get("description") or None, "inFile": True}
+               "description": _html_text(c.get("description")) or None, "inFile": True}
         if is_geometry(c):
             col["inFile"] = geometry_in or False
         if c["name"] in profile:
@@ -272,10 +323,12 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
         "title": table.get("displayName") or table["name"],
         "name": table["name"],
         "identifier": table.get("fullyQualifiedName"),
-        "description": table.get("description") or "",
+        "description": plain_desc,
+        "metadataSummary": summary or None,
         "theme": next((t.split(".", 1)[1] for t in tags if t.startswith("Theme.")), None),
         "tags": tags,
-        "owners": [o.get("displayName") or o.get("name") for o in table.get("owners") or []],
+        # teams only: a person's name is not handed out with the data
+        "owners": [o.get("displayName") or o.get("name") for o in table.get("owners") or [] if o.get("type", "team") == "team"],
         "publisher": PUBLISHER,
         "source": service.get("displayName") or service.get("name"),
         "tableType": table.get("tableType"),
@@ -308,6 +361,7 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
         "packageFiles": {
             **files,
             f"{name}_metadata.json": "metadata of the dataset (JSON)",
+            f"{name}_attributes.csv": "the attributes (columns / bands) and what they mean (opens in Excel)",
             "README.md": "this description",
         },
     }
@@ -367,7 +421,7 @@ def readme(meta):
     d, dl = meta["distribution"], meta["download"]
     out = [f"# {meta['title']}", "", f"`{meta['identifier']}` · published by {meta['publisher']}", ""]
 
-    out += ["## About this dataset", "", meta["description"] or "No description in the catalogue.", ""]
+    out += ["## About this dataset", "", (meta["description"] or "No description in the catalogue.").replace("\n", "\n\n"), ""]
     facts = [("Theme", meta.get("theme")), ("Tags", _plain(meta.get("tags"))), ("Owners", _plain(meta.get("owners"))),
              ("Source system", meta.get("source")), ("Last updated", meta.get("lastUpdated")),
              ("Landing page", meta.get("landingPage")), ("Contact", meta.get("contact"))]
@@ -426,7 +480,8 @@ def readme(meta):
 
     out += ["## How to open it", "", "| Software | How |", "|---|---|",
             *[f"| {k} | {v} |" for k, v in HOW_TO.get(fmt, HOW_TO["CSV"])(data_file)],
-            f"| Metadata | `{name}_metadata.json` (any JSON reader) |", ""]
+            f"| Metadata | `{name}_metadata.json` (any JSON reader) |",
+            f"| Attributes | `{name}_attributes.csv` (Excel) |", ""]
 
     lic = next((v for k, v in (meta.get("properties") or {}).items() if k.lower() in ("license", "licence")), None)
     year = (meta.get("lastUpdated") or dl["downloadedAt"])[:4]
@@ -477,6 +532,7 @@ def build_zip(table, fmt, *, features=None, cols=None, rows=None, total=None, re
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"{name}.{fmt}", body.encode("utf-8"))
         z.writestr(f"{name}_metadata.json", json.dumps(meta, indent=2, default=str, ensure_ascii=False).encode("utf-8"))
+        z.writestr(f"{name}_attributes.csv", attributes_csv(meta))
         z.writestr("README.md", readme(meta).encode("utf-8"))
     return out.getvalue(), f"{name}.zip", records
 
@@ -890,6 +946,7 @@ def build_export(table, fmt, *, features=None, cols=None, rows=None, raster=None
         for n, b in data.items():
             z.writestr(n, b)
         z.writestr(f"{name}_metadata.json", json.dumps(meta, indent=2, default=str, ensure_ascii=False).encode("utf-8"))
+        z.writestr(f"{name}_attributes.csv", attributes_csv(meta))
         z.writestr("README.md", readme(meta).encode("utf-8"))
     return out.getvalue(), f"{name}_{fmt}.zip", records
 

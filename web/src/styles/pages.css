@@ -331,3 +331,12 @@
   .gis-layout { grid-template-columns: minmax(0, 1fr); }
   .gis-panel { max-height: none; min-height: 0; }
 }
+
+/* download progress: moving bar while the server prepares the file, then % */
+.dl-progress { margin: 12px 0 4px; max-width: 560px; }
+.dl-track { position: relative; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.dl-fill { height: 100%; width: 0; border-radius: 999px; background: var(--rsa-blue); transition: width .25s ease; }
+.dl-track.indeterminate .dl-fill { position: absolute; width: 35%; animation: dl-slide 1.3s ease-in-out infinite; }
+@keyframes dl-slide { 0% { left: -35%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .dl-track.indeterminate .dl-fill { animation: none; left: 0; width: 100%; opacity: .45; } }
+.dl-progress p { margin: 6px 0 0; }

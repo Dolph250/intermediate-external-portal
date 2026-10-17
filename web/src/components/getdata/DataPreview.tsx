@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import Icon from '../Icon'
 import Loader from '../Loader'
 import { useAuth } from '../../context/AuthContext'
+import { datasetKind } from './zipDownload'
 import { getDataRows, getMapLayer, getMyAccess, getSample } from '../../services/api'
 
 // Preview sub-tab: the first rows of the dataset in the formats it is delivered in (a table,
@@ -51,6 +52,8 @@ function fromRecords(records, catalogue) {
 async function loadPreview(d, user, catalogue) {
   const sample = await getSample(d.fqn).catch(() => null)
   if (sample?.rows?.length && sample.totalRows != null) return { ...sample, source: sample.source || 'dataset' }
+  if (datasetKind(d) === 'raster') return { ...(sample || {}), columns: sample?.columns || [], rows: sample?.rows || [],
+                                            totalRows: null, source: sample?.rows?.length ? 'catalogue sample' : null }
 
   // the visitor's approved token for this dataset, if any
   let token = null
@@ -89,6 +92,7 @@ export default function DataPreview({ d }: { d?: any; children?: any }) {
     let live = true
     setS(null); setGeo(null)
     loadPreview(d, user, catalogue).then((r) => live && setS(r))
+    if (datasetKind(d) === 'raster') { setGeo(false); return () => { live = false } }  // an image: no features
     getMapLayer(d.fqn, SAMPLE_FEATURES).then((g) => live && setGeo(g.features?.length ? g : false)).catch(() => live && setGeo(false))
     return () => { live = false }
   }, [d.fqn, ready, user?.email])

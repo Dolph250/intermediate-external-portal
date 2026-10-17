@@ -925,6 +925,9 @@ def data(fqn: str, token: str = Query(...), page: int = 1, limit: int = 100):
         raise HTTPException(403, f"That token is for {', '.join(allowed)}, not {fqn}.")
     limit = max(1, min(limit, 1000))
     offset = (max(page, 1) - 1) * limit
+    if dataset_package.is_raster(om_table(fqn)):
+        raise HTTPException(409, "This dataset is an image (raster): it has no rows. "
+                                 f"Download it as GeoTIFF: /data/{fqn}/download/geotiff?token=...")
     cols, rows, total = fetch(fqn, limit, offset)
     log_use(db, req, f"/data/{fqn}", len(rows))
     return {"data": [dict(zip(cols, r)) for r in rows],
