@@ -89,6 +89,8 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
   const [zipping, setZipping] = useState(false)
   const [zipErr, setZipErr] = useState(null)
   const [picked, setPicked] = useState('')         // format chosen in the drop-down ('' = the dataset's own)
+  const [progress, setProgress] = useState<DownloadProgress | null>(null)
+  const [started, setStarted] = useState(0)
 
   const load = () => getMyAccess().then((r) => setMine(r.requests.find((x) => x.dataset === d.fqn) || false)).catch(() => setMine(false))
   useEffect(() => { load() }, [d.fqn])
@@ -101,8 +103,6 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
   const formats = formatsFor(d)
   const native = formats.find((f) => f.native) || formats[0]
   const sel = formats.find((f) => f.id === picked) || native
-  const [progress, setProgress] = useState<DownloadProgress | null>(null)
-  const [started, setStarted] = useState(0)
   const get = async () => {
     setZipping(true); setZipErr(null); setStarted(Date.now()); setProgress({ phase: 'preparing' })
     try { await downloadDatasetAs(d, { ...mine, email: mine.email || user.email }, sel.id, setProgress) }
