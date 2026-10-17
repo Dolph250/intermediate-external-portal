@@ -460,7 +460,8 @@ def _read_export(A, name):
 
 
 # ------------------------------------------------- images published on ArcGIS (GeoHub, DISA)
-RASTER_EXPORT_MAX_PX = int(os.environ.get("RASTER_EXPORT_MAX_PX", "8000"))
+RASTER_EXPORT_MAX_PX = int(os.environ.get("RASTER_EXPORT_MAX_PX", "8000"))        # image services (pixel values)
+RASTER_PICTURE_MAX_PX = int(os.environ.get("RASTER_PICTURE_MAX_PX", "4096"))      # map image layers (a drawing)
 
 
 def is_agol_raster(table):
@@ -522,6 +523,7 @@ def agol_raster(table, max_px=None):
         bands = [{"band": b, "name": None, "pixelType": info.get("pixelType"), "noData": None}
                  for b in range(1, int(info.get("bandCount") or 1) + 1)]
     else:                                          # map image layer made of a raster
+        want = min(want, RASTER_PICTURE_MAX_PX)     # a drawing: bigger only takes longer, adds no data
         lid = arcgis_sources.layer_of(table)
         svc, lyr = get(url), get(f"{url}/{lid}")
         e = lyr.get("extent") or svc.get("fullExtent") or {}
