@@ -28,7 +28,14 @@ import html
 import os
 import smtplib
 import ssl
+import sys
 import time
+
+for _stream in (sys.stdout, sys.stderr):       # never fail on "—" or "é" in a log line
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except Exception:                          # noqa: BLE001
+        pass
 from email.message import EmailMessage
 
 

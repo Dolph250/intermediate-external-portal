@@ -20,6 +20,14 @@ import sys
 import traceback
 from urllib.parse import parse_qs
 
+# The server's console is ASCII-only: printing a name with an em dash or an accent ("—", "é")
+# raised UnicodeEncodeError and broke the request. Log in UTF-8, never fail on a character.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except Exception:                       # noqa: BLE001 - some hosts replace the streams
+        pass
+
 project_home = os.path.dirname(os.path.abspath(__file__))
 if project_home not in sys.path:
     sys.path.insert(0, project_home)
