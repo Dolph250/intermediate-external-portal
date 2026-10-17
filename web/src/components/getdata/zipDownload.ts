@@ -27,8 +27,20 @@ const BOM = '﻿'
 
 // error.missingRoute: the server has no such address at all (FastAPI's plain 404 "Not Found"),
 // as opposed to a 404 that explains a data problem
+// Downloads may take minutes: the server first builds the file (an image is exported from GeoHub,
+// a big layer is read page by page), so they get 10 minutes instead of the usual 2.
+const DOWNLOAD_TIMEOUT = 600000
 async function get(url) {
-  const r = await secureFetch(url)          // same address check and timeout as every API call
+  let r
+  try {
+    r = await secureFetch(url, { timeout: DOWNLOAD_TIMEOUT })   // same address check as every API call
+  } catch (err) {
+    if (err?.name === 'AbortError' || /abort/i.test(String(err?.message))) {
+      throw new Error('The server took more than 10 minutes to prepare this file. Large images take time: '
+        + 'try again later, or contact the Rwanda Space Agency for the full file.')
+    }
+    throw err
+  }
   if (r.ok) return r
   let msg = `The download failed (${r.status}).`, detail = null
   try { const j = await r.json(); detail = j.detail; if (detail && detail !== 'Not Found' && typeof detail === 'string') msg = detail } catch {}
