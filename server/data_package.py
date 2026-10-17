@@ -541,16 +541,16 @@ def agol_raster(table, max_px=None):
     scale = max(w / capw, h / caph, 1.0)
     W, Hh = max(1, int(round(w / scale))), max(1, int(round(h / scale)))
     wkid = sr.get("latestWkid") or sr.get("wkid")
-    r = requests.get(f"{url}/{op}", headers=H, timeout=300, params={
-        "bbox": f"{e['xmin']},{e['ymin']},{e['xmax']},{e['ymax']}", "bboxSR": wkid, "imageSR": wkid,
-        "size": f"{W},{Hh}", "f": "image", "token": tok, **extra})
-    blob = r.content
-    if r.status_code != 200 or not blob[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"):
-        try:
-            msg = r.json().get("error", {}).get("message")
-        except ValueError:
-            msg = None
-        raise PackageError(f"{src.label} did not return a GeoTIFF for this image ({msg or 'HTTP ' + str(r.status_code)})")
+    params = {"bbox": f"{e['xmin']},{e['ymin']},{e['xmax']},{e['ymax']}", "bboxSR": wkid, "imageSR": wkid,
+              "size": f"{W},{Hh}", "token": tok, **extra}
+    blob, box, picture = _export_image(f"{url}/{op}", params, H, src, arcgis_sources)
+    if box:                                       # the extent ArcGIS actually drew (it may adjust it)
+        e = {**e, **box}
+    if not _is_tiff(blob):
+        # The server gave a PNG / JPEG (some ArcGIS Servers do not write TIFF for map images):
+        # make the GeoTIFF here, from the picture and its exact extent and coordinate system.
+        blob = geotiff_from_picture(blob, e, wkid)
+        how += " (made into a GeoTIFF by the portal)"
     note = (f"Source: {how}." + (f" Reduced to {W} x {Hh} pixels (the full image is larger than the "
                                  f"{max(capw, caph)} px this download allows); ask the owner for the full file."
                                  if scale > 1.0 else ""))
@@ -558,6 +558,84 @@ def agol_raster(table, max_px=None):
             "info": {"srid": wkid, "bandCount": len(bands), "bands": bands, "source": how,
                      "pixelSize": [(e["xmax"] - e["xmin"]) / W, (e["ymax"] - e["ymin"]) / Hh], "size": [W, Hh],
                      "extentWGS84": _wgs84_box(item)}}
+
+
+TIFF_MAGIC = (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")
+
+
+def _is_tiff(blob):
+    return bool(blob) and blob[:4] in TIFF_MAGIC
+
+
+def _is_picture(blob):
+    return bool(blob) and (blob[:8] == b"\x89PNG\r\n\x1a\n" or blob[:3] == b"\xff\xd8\xff")
+
+
+def _export_image(endpoint, params, H, src, arcgis_sources):
+    """(bytes, extent or None, kind) from ArcGIS export / exportImage.
+    First f=json: ArcGIS writes the file and answers with its address (href) and the extent it
+    used; that is how ArcGIS clients ask, and it gives TIFF where f=image may not. Then f=image."""
+    import requests
+    errors = []
+    try:
+        d = requests.get(endpoint, params={**params, "f": "json"}, headers=H, timeout=300).json()
+        if isinstance(d, dict) and d.get("error"):
+            errors.append(d["error"].get("message") or "error")
+        elif isinstance(d, dict) and d.get("href"):
+            href = d["href"]
+            if arcgis_sources.for_url(href) is not src and not href.startswith("/"):
+                errors.append("the image was written on another server")
+            else:
+                if href.startswith("/"):
+                    href = endpoint.split("/rest/")[0].rsplit("/", 1)[0] + href
+                r = requests.get(href, headers=H, timeout=300)
+                ext = d.get("extent") or {}
+                box = {k: ext[k] for k in ("xmin", "ymin", "xmax", "ymax") if k in ext} or None
+                if r.status_code == 200 and (_is_tiff(r.content) or _is_picture(r.content)):
+                    return r.content, box, "href"
+                errors.append(f"output file HTTP {r.status_code}")
+    except (requests.RequestException, ValueError) as ex:
+        errors.append(type(ex).__name__)
+    try:
+        r = requests.get(endpoint, params={**params, "f": "image"}, headers=H, timeout=300)
+    except requests.RequestException as ex:
+        raise PackageError(f"{src.label} did not answer ({type(ex).__name__})")
+    if r.status_code == 200 and (_is_tiff(r.content) or _is_picture(r.content)):
+        return r.content, None, "image"
+    try:
+        errors.append(r.json().get("error", {}).get("message") or "")
+    except ValueError:
+        errors.append(f"HTTP {r.status_code}, {r.headers.get('Content-Type', 'unknown type')}")
+    raise PackageError(f"{src.label} did not return an image ({'; '.join(x for x in errors if x)})")
+
+
+def geotiff_from_picture(blob, e, wkid):
+    """A PNG / JPEG of a known extent -> GeoTIFF (RGBA, deflate) with GeoTIFF tags: pixel scale,
+    tie point and the EPSG code (geographic or projected), so QGIS / ArcGIS place it exactly."""
+    try:
+        from PIL import Image, TiffImagePlugin
+    except ImportError:
+        raise PackageError("GeoHub sent a PNG for this image; turning it into a GeoTIFF needs Pillow on the "
+                           "server (pip install Pillow in the app's virtual environment)")
+    import io
+    im = Image.open(io.BytesIO(blob)).convert("RGBA")
+    w, h = im.size
+    epsg = {102100: 3857, 102113: 3857}.get(int(wkid or 0), int(wkid or 0))
+    geographic = 4000 <= epsg < 5000
+    tags = TiffImagePlugin.ImageFileDirectory_v2()
+    tags[33550] = ((e["xmax"] - e["xmin"]) / w, (e["ymax"] - e["ymin"]) / h, 0.0)    # ModelPixelScale
+    tags.tagtype[33550] = 12
+    tags[33922] = (0.0, 0.0, 0.0, float(e["xmin"]), float(e["ymax"]), 0.0)           # ModelTiepoint
+    tags.tagtype[33922] = 12
+    keys = [1, 1, 0, 3,
+            1024, 0, 1, 2 if geographic else 1,           # GTModelType: geographic / projected
+            1025, 0, 1, 1,                                 # GTRasterType: pixel is area
+            2048 if geographic else 3072, 0, 1, epsg]      # GeographicType / ProjectedCSType
+    tags[34735] = tuple(keys)                                                          # GeoKeyDirectory
+    tags.tagtype[34735] = 3
+    out = io.BytesIO()
+    im.save(out, format="TIFF", tiffinfo=tags, compression="tiff_adobe_deflate")
+    return out.getvalue()
 
 
 def _read_agol(A, table):
