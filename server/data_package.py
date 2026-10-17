@@ -531,7 +531,9 @@ def agol_raster(table, max_px=None):
         w, h = e["xmax"] - e["xmin"], e["ymax"] - e["ymin"]
         capw, caph = min(want, int(svc.get("maxImageWidth") or 4096)), min(want, int(svc.get("maxImageHeight") or 4096))
         how, op, extra = "map image: colours as drawn on ArcGIS, not the original pixel values", "export", {
-            "layers": f"show:{lid}", "format": "tiff", "transparent": "true", "dpi": 96}
+            # PNG: compressed, 5-10x smaller than ArcGIS's uncompressed TIFF, so the transfer does not
+            # break half-way; the portal writes the GeoTIFF (deflate) from it.
+            "layers": f"show:{lid}", "format": "png32", "transparent": "true", "dpi": 96}
         bands = [{"band": b, "name": n, "pixelType": "U8", "noData": None}
                  for b, n in ((1, "red"), (2, "green"), (3, "blue"), (4, "alpha"))]
     if not url.endswith("ImageServer"):            # a drawing has no native cell size: fill the size limit
@@ -571,6 +573,25 @@ def _is_picture(blob):
     return bool(blob) and (blob[:8] == b"\x89PNG\r\n\x1a\n" or blob[:3] == b"\xff\xd8\xff")
 
 
+def _fetch(url, params, H, attempts=3):
+    """GET with retries: a large image can be cut off mid-way ("Connection broken: IncompleteRead")."""
+    import time as _t
+    import requests
+    last = None
+    for i in range(attempts):
+        try:
+            r = requests.get(url, params=params, headers=H, timeout=300)
+            r.content                                   # read it all now, inside the retry
+            want = (getattr(r, "headers", None) or {}).get("Content-Length")
+            if want and want.isdigit() and int(want) != len(r.content):
+                raise requests.exceptions.ChunkedEncodingError("incomplete body")
+            return r
+        except (requests.exceptions.ChunkedEncodingError, requests.ConnectionError, requests.Timeout) as ex:
+            last = ex
+            _t.sleep(2 * (i + 1))
+    raise last
+
+
 def _export_image(endpoint, params, H, src, arcgis_sources):
     """(bytes, extent or None, kind) from ArcGIS export / exportImage.
     First f=json: ArcGIS writes the file and answers with its address (href) and the extent it
@@ -578,7 +599,7 @@ def _export_image(endpoint, params, H, src, arcgis_sources):
     import requests
     errors = []
     try:
-        d = requests.get(endpoint, params={**params, "f": "json"}, headers=H, timeout=300).json()
+        d = _fetch(endpoint, {**params, "f": "json"}, H).json()
         if isinstance(d, dict) and d.get("error"):
             errors.append(d["error"].get("message") or "error")
         elif isinstance(d, dict) and d.get("href"):
@@ -588,7 +609,7 @@ def _export_image(endpoint, params, H, src, arcgis_sources):
             else:
                 if href.startswith("/"):
                     href = endpoint.split("/rest/")[0].rsplit("/", 1)[0] + href
-                r = requests.get(href, headers=H, timeout=300)
+                r = _fetch(href, None, H)
                 ext = d.get("extent") or {}
                 box = {k: ext[k] for k in ("xmin", "ymin", "xmax", "ymax") if k in ext} or None
                 if r.status_code == 200 and (_is_tiff(r.content) or _is_picture(r.content)):
@@ -597,7 +618,7 @@ def _export_image(endpoint, params, H, src, arcgis_sources):
     except (requests.RequestException, ValueError) as ex:
         errors.append(type(ex).__name__)
     try:
-        r = requests.get(endpoint, params={**params, "f": "image"}, headers=H, timeout=300)
+        r = _fetch(endpoint, {**params, "f": "image"}, H)
     except requests.RequestException as ex:
         raise PackageError(f"{src.label} did not answer ({type(ex).__name__})")
     if r.status_code == 200 and (_is_tiff(r.content) or _is_picture(r.content)):
@@ -605,7 +626,7 @@ def _export_image(endpoint, params, H, src, arcgis_sources):
     try:
         errors.append(r.json().get("error", {}).get("message") or "")
     except ValueError:
-        errors.append(f"HTTP {r.status_code}, {r.headers.get('Content-Type', 'unknown type')}")
+        errors.append(f"HTTP {r.status_code}, {(getattr(r, 'headers', None) or {}).get('Content-Type', 'unknown type')}")
     raise PackageError(f"{src.label} did not return an image ({'; '.join(x for x in errors if x)})")
 
 

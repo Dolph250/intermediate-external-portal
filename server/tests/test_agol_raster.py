@@ -16,6 +16,7 @@ BASE = "https://gh.example.rw"
 class R:
     def __init__(self, js=None, content=b"", status=200):
         self._js, self.content, self.status_code = js, content, status
+        self.headers = {"Content-Length": str(len(content))} if content else {}
 
     def json(self):
         if self._js is None:
@@ -150,3 +151,22 @@ def test_clear_error_when_nothing_usable(monkeypatch):
     _fake_export(monkeypatch, lambda p: R({"error": {"message": "Export not allowed"}}))
     with pytest.raises(data_package.PackageError, match="Export not allowed"):
         data_package.agol_raster(table("MAP"))
+
+
+def test_map_images_ask_for_png_and_retry_a_broken_transfer(monkeypatch):
+    import requests
+    seen, broken = [], [True]
+
+    def export(p):
+        seen.append((p.get("f"), p.get("format")))
+        if p.get("f") == "json":
+            return R({"error": {"message": "json not here"}})
+        if broken[0]:                       # first image transfer is cut off half-way
+            broken[0] = False
+            raise requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead")
+        return R(None, _png())
+    _fake_export(monkeypatch, export)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    out = data_package.agol_raster(table("MAP"))
+    _check_geotiff(out["bytes"], 4326)
+    assert all(fmt == "png32" for _, fmt in seen) and [f for f, _ in seen].count("image") == 2
