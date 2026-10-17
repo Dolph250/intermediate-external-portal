@@ -30,7 +30,10 @@ data steward approves the request in the internal GeoHub portal.
 Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_DB_URL         postgresql DSN, e.g. "dbname=rsa_public_portal user=postgres password=... host=localhost"
     OM_URL, OM_TOKEN      Collate (read-only use here)
-    PUBLIC_SCHEMAS        comma list of schemas to publish (default: rsa_gisdb.gisdb.public; * = all)
+    PUBLIC_SCHEMAS        comma list of schemas to publish (default: rsa_gisdb.gisdb.public; * = all).
+                          GeoHub: add RSA_GeoHub_Enterprise.geohub.layers
+    PUBLIC_REQUIRE_ARCGIS_PUBLIC  ArcGIS organisations whose layers must also be shared with Everyone
+                          in ArcGIS to appear (default geohub; empty = no such rule)
     ACCESS_DB / ACCESS_DB_URL  keep data requests in PostgreSQL (see access_api.py); set the
                           same value for this API and access_api.py so both portals share them
     PUBLIC_EXCLUDE_TAGS   datasets with any of these tags are hidden (default: PII.Sensitive)
@@ -460,6 +463,34 @@ def _provider(ext):
     return None
 
 
+# GeoHub layers are published only when they are ALSO shared with Everyone on GeoHub (besides
+# isReady = Yes and no hiding classification). PUBLIC_REQUIRE_ARCGIS_PUBLIC lists the ArcGIS
+# organisations this applies to (default geohub; "disa,geohub" for both; empty to switch off).
+REQUIRE_ARCGIS_PUBLIC = {s.strip().lower() for s in os.environ.get(
+    "PUBLIC_REQUIRE_ARCGIS_PUBLIC", "geohub").split(",") if s.strip()}
+
+
+def _arcgis_not_public(t):
+    ext = t.get("extension") or {}
+    if not REQUIRE_ARCGIS_PUBLIC or not (ext.get("agolItemId") or ext.get("agolUrl")):
+        return False
+    try:
+        import arcgis_sources
+        if arcgis_sources.for_table(t).key not in REQUIRE_ARCGIS_PUBLIC:
+            return False
+    except Exception:                                      # noqa: BLE001
+        return False
+    v = ext.get("agolSharing")
+    v = (v[0] if v else "") if isinstance(v, list) else (v or "")
+    return str(v).lower() != "public"
+
+
+def _is_raster_ext(t):
+    k = (t.get("extension") or {}).get("agolKind")
+    k = (k[0] if k else "") if isinstance(k, list) else (k or "")
+    return str(k).lower() == "raster"
+
+
 def _shape(t):
     tags = [g["tagFQN"] for g in t.get("tags") or []]
     service = (t.get("service") or {})
@@ -471,7 +502,8 @@ def _shape(t):
         "theme": _theme(tags),
         # Whole-dataset data type from the "DataType" classification in Collate,
         # e.g. DataType.Point / Line / Polygon / Raster / Table. None if not tagged.
-        "dataType": next((x.split(".", 1)[1] for x in tags if x.startswith("DataType.")), None),
+        "dataType": next((x.split(".", 1)[1] for x in tags if x.startswith("DataType.")),
+                         "Raster" if _is_raster_ext(t) else None),
         "tags": [x for x in tags if not x.startswith(("Tier.", "Theme.", "DataType."))],
         "tier": next((x.split(".", 1)[1] for x in tags if x.startswith("Tier.")), None),
         "owners": [o.get("displayName") or o.get("name") for o in t.get("owners") or []],
@@ -479,7 +511,7 @@ def _shape(t):
         "columns": len(t.get("columns") or []) - len(access.hidden_columns(t)),
         "updatedAt": t.get("updatedAt"),
         "restricted": any(x.startswith("Tier.Tier1") or x.endswith(".Sensitive") for x in tags),
-        "arcgis": (service.get("name") or "").lower().startswith("arcgis"),
+        "arcgis": (service.get("name") or "").lower().startswith("arcgis") or bool((t.get("extension") or {}).get("agolItemId")),
         "_tags": tags,
     }
 
@@ -514,7 +546,8 @@ def _load_catalogue():
             for t in page.get("data", []):
                 row = _shape(t)
                 # never published: tagged Sensitive (or another PUBLIC_EXCLUDE_TAGS tag) or isReady = No
-                if not EXCLUDE_TAGS & set(row["_tags"]) and not access.publicly_hidden(t):
+                if not EXCLUDE_TAGS & set(row["_tags"]) and not access.publicly_hidden(t) \
+                        and not _arcgis_not_public(t):
                     rows.append(row)
             after = page.get("paging", {}).get("after")
             if not after:
@@ -526,7 +559,8 @@ def _guard(row, table):
     """Collate is read again for every dataset page, so a dataset tagged Sensitive or set to
     isReady = No a moment ago disappears at once - from that page and, by dropping the cached
     list, from the home page and search too - instead of after the cache expires."""
-    if EXCLUDE_TAGS & {g.get("tagFQN") for g in table.get("tags") or []} or access.publicly_hidden(table):
+    if EXCLUDE_TAGS & {g.get("tagFQN") for g in table.get("tags") or []} or access.publicly_hidden(table) \
+            or _arcgis_not_public(table):
         with _cache_lock:
             _cache["rows"] = [r for r in _cache["rows"] if r["fqn"] != row["fqn"]]
         raise HTTPException(404, "That dataset is not published on this portal.")

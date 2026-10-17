@@ -8,6 +8,7 @@ export const THEMES = {
   Water:          { label: 'Water',           color: '#009DD7', image: `${BASE}slides/water.jpg`,       icon: 'water' },
   SocialServices: { label: 'Social services', color: '#C2185B', image: `${BASE}slides/social.jpg`,      icon: 'school' },
   Boundaries:     { label: 'Boundaries',      color: '#4B5D73', image: `${BASE}slides/boundaries.jpg`,  icon: 'map' },
+  Imagery:        { label: 'Imagery',         color: '#2E7D4F', image: `${BASE}slides/other.jpg`,       icon: 'satellite' },
   Other:          { label: 'Other',           color: '#5C6B7A', image: `${BASE}slides/other.jpg`,       icon: 'satellite' },
 }
 export const themeOf = (name) => THEMES[name] || { ...THEMES.Other, label: name || 'Other' }
