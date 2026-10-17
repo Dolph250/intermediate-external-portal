@@ -170,3 +170,30 @@ def test_map_images_ask_for_png_and_retry_a_broken_transfer(monkeypatch):
     out = data_package.agol_raster(table("MAP"))
     _check_geotiff(out["bytes"], 4326)
     assert all(fmt == "png32" for _, fmt in seen) and [f for f, _ in seen].count("image") == 2
+
+
+def test_big_multiband_image_stays_within_the_memory_budget(fake, monkeypatch):
+    real = __import__("requests").get
+
+    def get(url, params=None, headers=None, timeout=None):
+        if url.endswith("/ImageServer"):
+            fake.append((url, {}))
+            return R({"extent": {"xmin": 0, "ymin": 0, "xmax": 200000, "ymax": 200000, "spatialReference": {"wkid": 32735}},
+                      "pixelSizeX": 1, "pixelSizeY": 1, "bandCount": 4, "pixelType": "F32",
+                      "maxImageWidth": 15000, "maxImageHeight": 15000})
+        return real(url, params=params, headers=headers, timeout=timeout)
+    monkeypatch.setattr("requests.get", get)
+    out = data_package.agol_raster(table("IMG"))
+    exp = [p for u, p in fake if u.endswith("/exportImage")][0]
+    w, h = map(int, exp["size"].split(","))
+    assert w * h * 4 * 4 <= data_package.RASTER_EXPORT_MAX_MB * 1048576
+    assert exp["compression"] == "LZ77" and "Reduced to" in out["note"]
+
+
+def test_unexpected_failure_is_a_readable_message_without_the_token(monkeypatch):
+    def get(url, params=None, headers=None, timeout=None):
+        raise RuntimeError(f"boom at {url}?f=json&token=SECRET123")
+    monkeypatch.setattr("requests.get", get)
+    with pytest.raises(data_package.PackageError) as e:
+        data_package.read_dataset(table("IMG"))
+    assert "RuntimeError" in str(e.value) and "SECRET123" not in str(e.value)

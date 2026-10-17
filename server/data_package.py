@@ -69,7 +69,17 @@ def read_dataset(table):
     import access_api as A
     item = (table.get("extension") or {}).get("agolItemId")
     if item and is_agol_raster(table):
-        return {"raster": agol_raster(table)}
+        try:
+            return {"raster": agol_raster(table)}
+        except PackageError:
+            raise
+        except MemoryError:
+            raise PackageError("the image is too large for the server's memory; lower RASTER_EXPORT_MAX_MB "
+                               "in ~/.geohub.env and restart")
+        except Exception as ex:                   # never a bare 500: say what went wrong
+            import traceback
+            print("[image]", table.get("fullyQualifiedName"), _no_token(traceback.format_exc()), file=sys.stderr)
+            raise PackageError(f"{type(ex).__name__}: {_no_token(str(ex))[:300]}")
     if item:
         return _read_agol(A, table)
     path = raster_file(table)
@@ -462,6 +472,11 @@ def _read_export(A, name):
 # ------------------------------------------------- images published on ArcGIS (GeoHub, DISA)
 RASTER_EXPORT_MAX_PX = int(os.environ.get("RASTER_EXPORT_MAX_PX", "8000"))        # image services (pixel values)
 RASTER_PICTURE_MAX_PX = int(os.environ.get("RASTER_PICTURE_MAX_PX", "4096"))      # map image layers (a drawing)
+# Memory budget for one image download (uncompressed pixels x bands x bytes per value). The whole file
+# is held in memory while the ZIP is made, and shared hosting stops a process that uses too much,
+# which the browser only sees as "500 Internal Server Error".
+RASTER_EXPORT_MAX_MB = float(os.environ.get("RASTER_EXPORT_MAX_MB", "120"))
+_BYTES = {"U1": 1, "U2": 1, "U4": 1, "U8": 1, "S8": 1, "U16": 2, "S16": 2, "U32": 4, "S32": 4, "F32": 4, "F64": 8}
 
 
 def is_agol_raster(table):
@@ -519,9 +534,13 @@ def agol_raster(table, max_px=None):
         h = (e["ymax"] - e["ymin"]) / py if py else want
         capw, caph = min(want, int(info.get("maxImageWidth") or want)), min(want, int(info.get("maxImageHeight") or want))
         how, op, extra = "image service: original pixel values", "exportImage", {
-            "interpolation": "RSP_NearestNeighbor", "format": "tiff"}
+            # LZ77 (deflate) is lossless and makes the transfer several times smaller
+            "interpolation": "RSP_NearestNeighbor", "format": "tiff", "compression": "LZ77"}
         bands = [{"band": b, "name": None, "pixelType": info.get("pixelType"), "noData": None}
                  for b in range(1, int(info.get("bandCount") or 1) + 1)]
+        per_px = len(bands) * _BYTES.get(str(info.get("pixelType") or "U8").upper(), 4)
+        side = int((RASTER_EXPORT_MAX_MB * 1048576 / per_px) ** 0.5)     # square budget, scaled below
+        capw, caph = min(capw, side), min(caph, side)
     else:                                          # map image layer made of a raster
         want = min(want, RASTER_PICTURE_MAX_PX)     # a drawing: bigger only takes longer, adds no data
         lid = arcgis_sources.layer_of(table)
@@ -560,6 +579,11 @@ def agol_raster(table, max_px=None):
             "info": {"srid": wkid, "bandCount": len(bands), "bands": bands, "source": how,
                      "pixelSize": [(e["xmax"] - e["xmin"]) / W, (e["ymax"] - e["ymin"]) / Hh], "size": [W, Hh],
                      "extentWGS84": _wgs84_box(item)}}
+
+
+def _no_token(text):
+    """Hide access tokens in error text (a requests error can quote the whole URL)."""
+    return re.sub(r"(?i)(token=)[^&\s'\"]+", r"\1***", text or "")
 
 
 TIFF_MAGIC = (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")
