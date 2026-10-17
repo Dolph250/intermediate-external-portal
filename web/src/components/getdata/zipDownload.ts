@@ -42,7 +42,10 @@ async function get(url) {
     throw err
   }
   if (r.ok) return r
-  let msg = `The download failed (${r.status}).`, detail = null
+  let msg = r.status === 500 || r.status === 502
+    ? `The server stopped while preparing the file (${r.status}). A very large image can use more memory than `
+      + 'the server allows; try again later, or contact the Rwanda Space Agency for the full file.'
+    : `The download failed (${r.status}).`, detail = null
   try { const j = await r.json(); detail = j.detail; if (detail && detail !== 'Not Found' && typeof detail === 'string') msg = detail } catch {}
   const e: HttpError & { missingRoute?: boolean } = new Error(msg); e.status = r.status
   e.missingRoute = r.status === 404 && (detail === 'Not Found' || detail === null)
