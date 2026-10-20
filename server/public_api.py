@@ -33,7 +33,9 @@ Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_SCHEMAS        comma list of schemas to publish (default: rsa_gisdb.gisdb.public; * = all).
                           GeoHub: add RSA_GeoHub_Enterprise.geohub.layers
     PUBLIC_REQUIRE_ARCGIS_PUBLIC  ArcGIS organisations whose layers must also be shared with Everyone
-                          in ArcGIS to appear (default geohub; empty = no such rule)
+                          in ArcGIS to appear (default geohub; empty = no such rule), unless the
+                          dataset is classified Public in the catalogue
+    PUBLIC_APPROVED_LABELS  classification tags that count as the steward's approval (default Public)
     ACCESS_DB / ACCESS_DB_URL  keep data requests in PostgreSQL (see access_api.py); set the
                           same value for this API and access_api.py so both portals share them
     PUBLIC_EXCLUDE_TAGS   datasets with any of these tags are hidden (default: PII.Sensitive)
@@ -463,16 +465,28 @@ def _provider(ext):
     return None
 
 
-# GeoHub layers are published only when they are ALSO shared with Everyone on GeoHub (besides
-# isReady = Yes and no hiding classification). PUBLIC_REQUIRE_ARCGIS_PUBLIC lists the ArcGIS
+# GeoHub layers are published only when they are ALSO shared with Everyone on GeoHub, or classified
+# Public in the catalogue (besides isReady = Yes and no hiding classification). PUBLIC_REQUIRE_ARCGIS_PUBLIC lists the ArcGIS
 # organisations this applies to (default geohub; "disa,geohub" for both; empty to switch off).
 REQUIRE_ARCGIS_PUBLIC = {s.strip().lower() for s in os.environ.get(
     "PUBLIC_REQUIRE_ARCGIS_PUBLIC", "geohub").split(",") if s.strip()}
 
 
+# A data steward's explicit decision overrides the GeoHub sharing: a dataset classified
+# Data Classification.Public (any classification's tag named in PUBLIC_APPROVED_LABELS) and set
+# isReady = Yes is published even when the GeoHub item is shared with the organisation only.
+APPROVED_LABELS = {s.strip().lower() for s in os.environ.get("PUBLIC_APPROVED_LABELS", "Public").split(",") if s.strip()}
+
+
+def approved_public(t):
+    return any(g.get("source", "Classification") == "Classification"
+               and g.get("tagFQN", "").rsplit(".", 1)[-1].lower() in APPROVED_LABELS
+               for g in t.get("tags") or [])
+
+
 def _arcgis_not_public(t):
     ext = t.get("extension") or {}
-    if not REQUIRE_ARCGIS_PUBLIC or not (ext.get("agolItemId") or ext.get("agolUrl")):
+    if not REQUIRE_ARCGIS_PUBLIC or not (ext.get("agolItemId") or ext.get("agolUrl")) or approved_public(t):
         return False
     try:
         import arcgis_sources
