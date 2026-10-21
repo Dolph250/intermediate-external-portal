@@ -500,9 +500,8 @@ def _arcgis_not_public(t):
 
 
 def _is_raster_ext(t):
-    k = (t.get("extension") or {}).get("agolKind")
-    k = (k[0] if k else "") if isinstance(k, list) else (k or "")
-    return str(k).lower() == "raster"
+    import data_package
+    return data_package.ext_says_raster(t.get("extension"))
 
 
 def _shape(t):

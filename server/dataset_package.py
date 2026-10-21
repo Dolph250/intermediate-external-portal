@@ -151,6 +151,12 @@ def is_raster(table):
         return True
     try:
         import data_package
+        if data_package.ext_says_raster(ext):
+            return True
+    except ImportError:
+        pass
+    try:
+        import data_package
         return bool(data_package.raster_file(table))
     except Exception:
         return False
