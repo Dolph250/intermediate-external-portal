@@ -479,12 +479,21 @@ RASTER_EXPORT_MAX_MB = float(os.environ.get("RASTER_EXPORT_MAX_MB", "120"))
 _BYTES = {"U1": 1, "U2": 1, "U4": 1, "U8": 1, "S8": 1, "U16": 2, "S16": 2, "U32": 4, "S32": 4, "F32": 4, "F64": 8}
 
 
+def ext_says_raster(ext):
+    """The custom properties say this is an image: agolKind = raster (agol_ingest.py, Catalogue
+    GeoHub) or agolGeometryType = Raster (older cataloguing, which did not set agolKind)."""
+    for key in ("agolKind", "agolGeometryType"):
+        v = (ext or {}).get(key)
+        v = (v[0] if v else "") if isinstance(v, list) else v
+        if str(v or "").strip("[]'\" ").lower() == "raster":
+            return True
+    return False
+
+
 def is_agol_raster(table):
-    """An image catalogued from ArcGIS (agol_ingest.py / Catalogue GeoHub set agolKind = raster)."""
+    """An image catalogued from ArcGIS."""
     ext = table.get("extension") or {}
-    kind = ext.get("agolKind")
-    kind = (kind[0] if kind else "") if isinstance(kind, list) else kind
-    return bool(ext.get("agolItemId")) and str(kind or "").lower() == "raster"
+    return bool(ext.get("agolItemId")) and ext_says_raster(ext)
 
 
 def _wgs84_box(item):
