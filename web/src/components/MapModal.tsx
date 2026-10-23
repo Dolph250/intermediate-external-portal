@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import Icon from './Icon'
+import { SkelMap } from './Skeleton'
 import { getMapGeojson, rasterUrl } from '../services/api'
 import { secureFetch } from '../store/baseQuery'
 import { datasetKind } from './getdata/zipDownload'
@@ -105,7 +106,11 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
               : state === 'loading' ? 'Loading map…' : state}</span></div>
           <button onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </header>
-        <div ref={box} className="map-box" />
+        <div className="map-wrap">
+          <div ref={box} className="map-box" />
+          {/* a skeleton until the features or the image are drawn */}
+          {state === 'loading' && <SkelMap overlay label="Loading the map…" />}
+        </div>
       </div>
     </div>
   )
