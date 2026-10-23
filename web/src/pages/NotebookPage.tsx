@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Icon from '../components/Icon'
-import Loader from '../components/Loader'
 import { useAuth } from '../context/AuthContext'
 import { getDataset, getMyAccess } from '../services/api'
 import { buildNotebook, connectionCell } from '../services/notebook'
+import { SkelLines } from '../components/Skeleton'
 
 const LAB = `${import.meta.env.BASE_URL}jupyter/lab/index.html`
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -69,7 +69,7 @@ export default function NotebookPage() {
   }, [loaded, access, fqn, title])
 
   if (!user) return <div className="container page"><p className="alert">Please <Link to="/signin">sign in</Link> to use notebooks.</p></div>
-  if (access === undefined) return <div className="container page"><Loader text="Checking your access…" /></div>
+  if (access === undefined) return <div className="container page"><SkelLines n={4} label="Checking your access…" /></div>
   if (access === null) return (
     <div className="container page">
       <p className="alert">You need approved access to this dataset first.</p>

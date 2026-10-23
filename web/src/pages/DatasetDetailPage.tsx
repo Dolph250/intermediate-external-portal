@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
-import Loader from '../components/Loader'
 import ShareButtons from '../components/ShareButtons'
 import GetTheData from '../components/getdata/GetTheData'
-import MapModal from '../components/MapModal'
+import MapModal from '../components/MapModalLazy'
 import DescriptionBlocks from '../components/DescriptionBlocks'
 import { useCatalogue } from '../context/CatalogueContext'
 import { themeOf } from '../data/themes'
 import { countView, getDataset } from '../services/api'
 import { datasetPath, fmtDateTime, fmtNumber, visitorId, copyText } from '../services/format'
+import { SkelDetail } from '../components/Skeleton'
 
 const TABS = [['overview', 'Overview'], ['metadata', 'Metadata'], ['data', 'Get the data']]
 // older links (?tab=preview / ?tab=access, e.g. the card menu's "API access") land in Get the data
@@ -53,7 +53,7 @@ export default function DatasetDetailPage() {
   }, [fqn])
 
   if (error) return <div className="container page"><p className="alert error">{error}</p><Link to="/datasets">Back to datasets</Link></div>
-  if (!d) return <div className="container page"><Loader text="Loading dataset…" /></div>
+  if (!d) return <SkelDetail />
   const th = themeOf(d.theme)
 
   return (

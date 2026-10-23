@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from '../Icon'
-import Loader from '../Loader'
 import { useAuth } from '../../context/AuthContext'
 import { datasetKind } from './zipDownload'
 import { getDataRows, getMapLayer, getMyAccess, getSample } from '../../services/api'
+import { SkelTable } from '../Skeleton'
 
 // Preview sub-tab: the first rows of the dataset in the formats it is delivered in (a table,
 // CSV, JSON, and GeoJSON for spatial layers), so people can judge it before downloading.
@@ -103,7 +103,7 @@ export default function DataPreview({ d }: { d?: any; children?: any }) {
     return f
   }, [geo])
 
-  if (!s) return <Loader text="Loading the first rows…" />
+  if (!s) return <SkelTable rows={6} cols={5} label="Loading the first rows…" />
 
   const cols = (s.columns || []).filter((c) => !isGeomName(c))
   const keep = cols.map((c) => (s.columns || []).indexOf(c))

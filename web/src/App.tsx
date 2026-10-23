@@ -1,21 +1,23 @@
 import { Route, Routes, useLocation } from 'react-router-dom'
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
+import { SkelDetail, SkelPage } from './components/Skeleton'
 import Header from './components/Header'
 import Footer from './components/Footer'
-import ChatWidget from './components/ChatWidget'
 import ProtectedRoute from './components/ProtectedRoute'
 import { useCatalogue } from './context/CatalogueContext'
 import HomePage from './pages/HomePage'
-import DatasetsPage from './pages/DatasetsPage'
-import DatasetDetailPage from './pages/DatasetDetailPage'
-import AboutPage from './pages/AboutPage'
-import SignInPage from './pages/SignInPage'
-import SignUpPage from './pages/SignUpPage'
-import ProfilePage from './pages/ProfilePage'
-import NotFoundPage from './pages/NotFoundPage'
-import NotebookPage from './pages/NotebookPage'
-import ForgotPasswordPage from './pages/ForgotPasswordPage'
-import ResetPasswordPage from './pages/ResetPasswordPage'
+// the assistant (with its map and charts) loads after the page, in its own file
+const ChatWidget = lazy(() => import('./components/ChatWidget'))
+const DatasetsPage = lazy(() => import('./pages/DatasetsPage'))
+const DatasetDetailPage = lazy(() => import('./pages/DatasetDetailPage'))
+const AboutPage = lazy(() => import('./pages/AboutPage'))
+const SignInPage = lazy(() => import('./pages/SignInPage'))
+const SignUpPage = lazy(() => import('./pages/SignUpPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
+const NotebookPage = lazy(() => import('./pages/NotebookPage'))
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
 
 export default function App() {
   const { themeCounts } = useCatalogue()
@@ -27,6 +29,7 @@ export default function App() {
     <>
       {!bare && <Header themeCounts={themeCounts} />}
       <main className={bare ? '' : 'site-main'}>
+        <Suspense fallback={pathname.startsWith('/datasets/') ? <SkelDetail /> : <SkelPage />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/datasets" element={<DatasetsPage />} />
@@ -40,9 +43,10 @@ export default function App() {
           <Route path="/datasets/:fqn/notebook" element={<NotebookPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        </Suspense>
       </main>
       {!bare && <Footer />}
-      <ChatWidget />
+      <Suspense fallback={null}><ChatWidget /></Suspense>
     </>
   )
 }

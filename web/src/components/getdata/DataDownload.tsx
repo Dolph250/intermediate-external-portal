@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import Icon from '../Icon'
-import Loader from '../Loader'
 import CodeSnippets from '../CodeSnippets'
 import { useAuth } from '../../context/AuthContext'
 import { getMyAccess, requestAccess } from '../../services/api'
 import { datasetKind, downloadDatasetAs, formatsFor, type DownloadProgress } from './zipDownload'
+import { SkelLines } from '../Skeleton'
 
 const mb = (n: number) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0)
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -58,7 +58,7 @@ export default function DataDownload({ d }: { d?: any; children?: any }) {
   const { user, ready } = useAuth()
   const { pathname, search } = useLocation()
 
-  if (!ready) return <Loader />
+  if (!ready) return <SkelLines n={3} />
   if (!user) {
     // come back to this dataset's Download sub-tab after signing in or creating an account
     const next = encodeURIComponent(`${pathname}${search || '?tab=data&view=download'}`)
@@ -95,7 +95,7 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
   const load = () => getMyAccess().then((r) => setMine(r.requests.find((x) => x.dataset === d.fqn) || false)).catch(() => setMine(false))
   useEffect(() => { load() }, [d.fqn])
 
-  if (mine === null) return <Loader />
+  if (mine === null) return <SkelLines n={3} />
 
   // formats offered for this dataset (the server sends them; vector / table / raster)
   const name = d.name || d.fqn.split('.').pop()

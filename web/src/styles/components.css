@@ -166,3 +166,26 @@ html[data-theme="dark"] .map-box .leaflet-bar a { background: var(--surface); co
 .card-in { animation: card-in .35s ease both; }
 @keyframes card-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card-in { animation: none; } }
+
+/* ---------- Skeleton loaders (components/Skeleton.tsx) ---------- */
+:root { --skel: #E4EAF0; --skel-hi: rgba(255, 255, 255, .7); }
+html[data-theme="dark"] { --skel: #1C2E43; --skel-hi: rgba(255, 255, 255, .06); }
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skel { display: block; max-width: 100%; background: var(--skel) linear-gradient(90deg, transparent 0, var(--skel-hi) 50%, transparent 100%) no-repeat;
+  background-size: 40% 100%; background-position: -60% 0; animation: skel-shine 1.4s ease-in-out infinite; }
+@keyframes skel-shine { to { background-position: 160% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+.skel-lines { display: flex; flex-direction: column; gap: 9px; padding: 6px 0; }
+.skel-row { display: flex; gap: 10px; align-items: center; margin-top: 14px; }
+.skel-dcard { pointer-events: none; }
+.skel-dcard:hover { transform: none; box-shadow: none; }
+.skel-table { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.skel-trow { display: grid; gap: 16px; align-items: center; padding: 13px 14px; border-top: 1px solid var(--line); }
+.skel-trow.head { border-top: 0; background: var(--surface-2); }
+.skel-head { display: flex; gap: 18px; align-items: center; }
+.skel-tabs { display: flex; gap: 22px; margin: 26px 0 18px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.skel-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 28px; }
+.skel-side .skel-row:first-child { margin-top: 0; }
+@media (max-width: 760px) { .skel-split { grid-template-columns: minmax(0, 1fr); } }
+.map-loading { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(4, 20, 38, .45); color: #fff; font-weight: 600; }
