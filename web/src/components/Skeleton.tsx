@@ -92,3 +92,21 @@ export function SkelPage({ label = 'Loading…' }: { label?: string }) {
     </div>
   )
 }
+
+// The map area while its features or image load, laid over the (already created) map
+export function SkelMap({ label = 'Loading map…', overlay = false }: { label?: string; overlay?: boolean }) {
+  return (
+    <div className={`skel-map${overlay ? ' over' : ''}`} role="status" aria-busy="true">
+      <span className="skel skel-map-bg" aria-hidden="true" />
+      <svg className="skel-map-shapes" viewBox="0 0 400 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <path d="M60 170 L120 120 L170 140 L230 90 L290 110 L340 70" />
+        <path d="M40 80 L110 70 L150 40" />
+        <path d="M200 200 L250 160 L320 180 L370 150" />
+        <circle cx="120" cy="120" r="5" /><circle cx="230" cy="90" r="5" /><circle cx="290" cy="110" r="5" />
+        <circle cx="250" cy="160" r="5" /><circle cx="110" cy="70" r="5" /><circle cx="320" cy="180" r="5" />
+        <rect x="150" y="150" width="60" height="40" rx="4" />
+      </svg>
+      <span className="skel-map-label">{label}</span>
+    </div>
+  )
+}
