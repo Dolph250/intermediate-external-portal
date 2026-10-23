@@ -134,6 +134,8 @@ async def _json_errors(request, call_next):
 
 app.add_middleware(CORSMiddleware,
                    allow_origins=[o.strip() for o in os.environ.get("PUBLIC_PORTAL_ORIGINS", "*").split(",") if o.strip()],
+                   # any local dev port (Vite moves to 5181, 5182... when 5180 is busy); set it empty to turn off
+                   allow_origin_regex=os.environ.get("PUBLIC_PORTAL_ORIGIN_REGEX", r"http://(localhost|127\.0\.0\.1)(:\d+)?") or None,
                    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
 try:                                    # gzip JSON answers: pages fill much sooner on slow connections
     from json_gzip import JsonGzip
