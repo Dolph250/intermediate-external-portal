@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
-import Loader from '../components/Loader'
 import PasswordInput from '../components/PasswordInput'
 import CodeSnippets from '../components/CodeSnippets'
 import { useAuth } from '../context/AuthContext'
 import { changePassword, getMyAccess, setToken } from '../services/api'
 import { datasetPath, copyText } from '../services/format'
 import { passwordIsValid } from './SignUpPage'
+import { SkelLines } from '../components/Skeleton'
 
 const TABS = [['overview', 'Overview'], ['access', 'My data access'], ['password', 'Change password']]
 const STATUS = { approved: ['Approved', 'b-green'], pending: ['Waiting for review', 'b-amber'],
@@ -65,7 +65,7 @@ function MyAccess() {
     }).catch((e) => setErr(e.message))
   }, [want])
   if (err) return <p className="alert error">{err}</p>
-  if (!data) return <Loader />
+  if (!data) return <div className="container page"><SkelLines n={6} label="Loading your profile…" /></div>
   const rows = data.requests
   const current = rows.find((r) => r.id === pick && r.token)
   if (!rows.length) {

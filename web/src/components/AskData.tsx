@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  BubbleChatIcon, Cancel01Icon, MinusSignIcon, Maximize01Icon, Minimize01Icon, SentIcon, Attachment01Icon,
+  Download04Icon, MapsIcon, Delete02Icon, Clock01Icon, ThumbsUpIcon, ThumbsDownIcon,
+} from '@hugeicons/core-free-icons'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './askdata.css'
@@ -17,24 +21,16 @@ const read = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {} 
 const write = (v) => { try { localStorage.setItem(STORE, JSON.stringify({ ...read(), ...v })) } catch { /* private mode */ } }
 const newSession = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
+// Hugeicons (free stroke-rounded set)
 const I = {
-  chat: 'M21 12a8 8 0 0 1-8 8H7l-4 3v-6.2A8 8 0 0 1 11 4h2a8 8 0 0 1 8 8Z M9 11h.01 M12 11h.01 M15 11h.01',
-  close: 'M6 6l12 12M18 6L6 18',
-  min: 'M5 18h14',
-  max: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
-  restore: 'M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5',
-  send: 'M4 12l16-8-6 16-3-7-7-1Z',
-  clip: 'M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9',
-  down: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
-  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z M9 4v14 M15 6v14',
-  trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13',
-  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z M12 7v5l3 2',
-  up: 'M7 11v9H4v-9h3Z M7 11l4-7a2 2 0 0 1 3 2l-1 4h5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7',
-  down2: 'M17 13V4h3v9h-3Z M17 13l-4 7a2 2 0 0 1-3-2l1-4H6a2 2 0 0 1-2-2.3l1.2-6A2 2 0 0 1 7.2 4H17',
+  chat: BubbleChatIcon, close: Cancel01Icon, min: MinusSignIcon, max: Maximize01Icon, restore: Minimize01Icon,
+  send: SentIcon, clip: Attachment01Icon, down: Download04Icon, map: MapsIcon, trash: Delete02Icon,
+  clock: Clock01Icon, up: ThumbsUpIcon, down2: ThumbsDownIcon,
 }
 const Svg = ({ d, size = 18 }: { d?: any; size?: any; children?: any }) => (
-  <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8"
-       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="none" aria-hidden="true">
+    {(d as readonly (readonly [string, Record<string, any>])[]).map(([Tag, a]: any, i: number) => <Tag {...a} key={i} />)}
+  </svg>
 )
 
 // ---------------------------------------------------------------- answer text (light Markdown)

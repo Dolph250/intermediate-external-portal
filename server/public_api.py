@@ -135,6 +135,11 @@ async def _json_errors(request, call_next):
 app.add_middleware(CORSMiddleware,
                    allow_origins=[o.strip() for o in os.environ.get("PUBLIC_PORTAL_ORIGINS", "*").split(",") if o.strip()],
                    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
+try:                                    # gzip JSON answers: pages fill much sooner on slow connections
+    from json_gzip import JsonGzip
+    app.add_middleware(JsonGzip)
+except ImportError:                     # json_gzip.py not uploaded yet: answers stay uncompressed
+    pass
 
 
 # ================================================================== database

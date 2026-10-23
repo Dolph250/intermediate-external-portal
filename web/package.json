@@ -12,7 +12,7 @@
     "deploy": "gh-pages -d dist --dotfiles -r https://github.com/Dolph250/rsa-data-portal.git"
   },
   "dependencies": {
-    "@mdi/js": "^7.4.47",
+    "@hugeicons/core-free-icons": "^4.3.5",
     "@reduxjs/toolkit": "^2.2.7",
     "fflate": "^0.8.2",
     "geotiff": "^3.0.5",

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import DatasetCard from './DatasetCard'
-import MapModal from './MapModal'
-import Loader from './Loader'
+import MapModal from './MapModalLazy'
 import Icon from './Icon'
 import { useCatalogue } from '../context/CatalogueContext'
 import { THEMES, themeOf } from '../data/themes'
+import { Skel, SkelCards } from './Skeleton'
 
 const SORTS = { newest: 'Newest first', popular: 'Most viewed', downloads: 'Most downloaded', name: 'Name A–Z' }
 
@@ -85,7 +85,7 @@ export default function DatasetBrowser({ pageSize = 0 }: { pageSize?: any; child
 
       <section>
         <div className="results-bar">
-          <span><b>{shown.length}</b> dataset{shown.length === 1 ? '' : 's'}
+          <span>{loading ? <Skel w={90} h={14} style={{ display: 'inline-block', verticalAlign: 'middle' }} /> : <><b>{shown.length}</b> dataset{shown.length === 1 ? '' : 's'}</>}
             {theme && <> in <b>{themeOf(theme).label}</b></>}{q && <> matching “{q}”</>}</span>
           <label>Sort
             <select value={sort} onChange={(e) => set('sort', e.target.value)}>
@@ -94,7 +94,7 @@ export default function DatasetBrowser({ pageSize = 0 }: { pageSize?: any; child
           </label>
         </div>
         {error && <p className="alert error">{error}</p>}
-        {loading ? <Loader /> : shown.length === 0
+        {loading ? <SkelCards n={pageSize || 9} /> : shown.length === 0
           ? <p className="empty">No dataset matches. Try another keyword or theme.</p>
           : (
             <>

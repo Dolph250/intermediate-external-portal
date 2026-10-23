@@ -1,41 +1,47 @@
 import {
-  mdiMagnify, mdiViewGridOutline, mdiChevronDown, mdiWeatherSunny, mdiWeatherNight, mdiLogin,
-  mdiAccountCircleOutline, mdiEyeOutline, mdiDownload, mdiShareVariant, mdiTableColumn,
-  mdiCalendarBlankOutline, mdiArrowRight, mdiArrowLeft, mdiLayersOutline, mdiLockOutline,
-  mdiChatProcessingOutline, mdiClose, mdiSend, mdiCheck, mdiContentCopy, mdiMapMarkerOutline,
-  mdiEmailOutline, mdiPhoneOutline, mdiMenu, mdiSatelliteVariant, mdiFlash, mdiRadioTower, mdiBus,
-  mdiWater, mdiSchool, mdiMapOutline, mdiLinkedin, mdiFacebook, mdiWhatsapp, mdiInstagram,
-  mdiYoutube, mdiDotsVertical, mdiApi, mdiInformationOutline, mdiTrendingUp,
-  mdiImageOutline, mdiMagnifyPlusOutline, mdiVectorPolygon, mdiTable,
-} from '@mdi/js'
+  Search01Icon, GridViewIcon, ArrowDown01Icon, Sun03Icon, Moon02Icon, Login03Icon, UserCircleIcon,
+  ViewIcon, Download04Icon, Share08Icon, LayoutThreeColumnIcon, Calendar03Icon, ArrowRight02Icon,
+  ArrowLeft02Icon, Layers01Icon, LockIcon, BubbleChatIcon, Cancel01Icon, SentIcon, Tick02Icon,
+  Copy01Icon, Location01Icon, Mail01Icon, Call02Icon, Menu01Icon, Satellite03Icon, ApiIcon,
+  InformationCircleIcon, ChartIncreaseIcon, MoreVerticalIcon, Image01Icon, ZoomInAreaIcon, PolygonIcon,
+  Table01Icon, FlashIcon, Wifi01Icon, Bus01Icon, DropletIcon, School01Icon, MapsIcon, Linkedin01Icon,
+  Facebook01Icon, WhatsappIcon, InstagramIcon, YoutubeIcon, NewTwitterIcon,
+} from '@hugeicons/core-free-icons'
 
-// Material Design Icons (@mdi/js). Only the icons listed here end up in the build.
-const X_LOGO = 'M17.75 3h3.07l-6.71 7.67L22 21h-6.18l-4.84-6.33L5.44 21H2.37l7.18-8.2L2 3h6.34l4.37 5.78L17.75 3Zm-1.08 16.17h1.7L7.4 4.74H5.58l11.09 14.43Z'
+// Hugeicons (https://hugeicons.com, free stroke-rounded set). Only the icons listed here end up
+// in the build. Add one: import its *Icon name above and give it a key below.
+type Glyph = readonly (readonly [string, Record<string, any>])[]
 
-const PATHS = {
-  search: mdiMagnify, grid: mdiViewGridOutline, chevron: mdiChevronDown, sun: mdiWeatherSunny,
-  moon: mdiWeatherNight, login: mdiLogin, user: mdiAccountCircleOutline, eye: mdiEyeOutline,
-  download: mdiDownload, share: mdiShareVariant, columns: mdiTableColumn, calendar: mdiCalendarBlankOutline,
-  arrow: mdiArrowRight, back: mdiArrowLeft, layers: mdiLayersOutline, lock: mdiLockOutline,
-  chat: mdiChatProcessingOutline, close: mdiClose, send: mdiSend, check: mdiCheck, copy: mdiContentCopy,
-  pin: mdiMapMarkerOutline, mail: mdiEmailOutline, phone: mdiPhoneOutline, menu: mdiMenu,
-  satellite: mdiSatelliteVariant, api: mdiApi, info: mdiInformationOutline, trending: mdiTrendingUp,
-  dots: mdiDotsVertical,
+const ICONS: Record<string, Glyph> = {
+  search: Search01Icon, grid: GridViewIcon, chevron: ArrowDown01Icon, sun: Sun03Icon, moon: Moon02Icon,
+  login: Login03Icon, user: UserCircleIcon, eye: ViewIcon, download: Download04Icon, share: Share08Icon,
+  columns: LayoutThreeColumnIcon, calendar: Calendar03Icon, arrow: ArrowRight02Icon, back: ArrowLeft02Icon,
+  layers: Layers01Icon, lock: LockIcon, chat: BubbleChatIcon, close: Cancel01Icon, send: SentIcon,
+  check: Tick02Icon, copy: Copy01Icon, pin: Location01Icon, mail: Mail01Icon, phone: Call02Icon,
+  menu: Menu01Icon, satellite: Satellite03Icon, api: ApiIcon, info: InformationCircleIcon,
+  trending: ChartIncreaseIcon, dots: MoreVerticalIcon,
   // map layers and downloads
-  image: mdiImageOutline, zoomin: mdiMagnifyPlusOutline, vector: mdiVectorPolygon, table: mdiTable,
+  image: Image01Icon, zoomin: ZoomInAreaIcon, vector: PolygonIcon, table: Table01Icon,
   // themes
-  flash: mdiFlash, tower: mdiRadioTower, bus: mdiBus, water: mdiWater, school: mdiSchool, map: mdiMapOutline,
+  flash: FlashIcon, tower: Wifi01Icon, bus: Bus01Icon, water: DropletIcon, school: School01Icon, map: MapsIcon,
   // brands
-  linkedin: mdiLinkedin, facebook: mdiFacebook, whatsapp: mdiWhatsapp, instagram: mdiInstagram,
-  youtube: mdiYoutube, x: X_LOGO,
+  linkedin: Linkedin01Icon, facebook: Facebook01Icon, whatsapp: WhatsappIcon, instagram: InstagramIcon,
+  youtube: YoutubeIcon, x: NewTwitterIcon,
 }
 
-export default function Icon({ name, size = 18, className, title }: { name?: any; size?: any; className?: any; title?: any; children?: any }) {
+export default function Icon({ name, size = 18, className, title, weight }: {
+  name?: any; size?: any; className?: any; title?: any; weight?: any; children?: any
+}) {
+  const glyph = ICONS[name]
+  if (!glyph) return null
   return (
-    <svg className={className} viewBox="0 0 24 24" width={size} height={size} fill="currentColor"
+    <svg className={className ? `hgi ${className}` : 'hgi'} viewBox="0 0 24 24" width={size} height={size} fill="none"
          aria-hidden={title ? undefined : 'true'} role={title ? 'img' : undefined}>
       {title && <title>{title}</title>}
-      <path d={PATHS[name] || ''} />
+      {glyph.map(([tag, attrs], i) => {
+        const Tag = tag as any
+        return <Tag {...attrs} key={i} {...(weight && attrs.strokeWidth ? { strokeWidth: weight } : null)} />
+      })}
     </svg>
   )
 }

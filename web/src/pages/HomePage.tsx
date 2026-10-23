@@ -1,13 +1,14 @@
 import { Link } from 'react-router-dom'
 import HeroSlider from '../components/HeroSlider'
 import DatasetBrowser from '../components/DatasetBrowser'
+import { Skel } from '../components/Skeleton'
 import Icon from '../components/Icon'
 import { useCatalogue } from '../context/CatalogueContext'
 import { fmtNumber } from '../services/format'
 
 // Slider -> key figures -> the dataset browser (filters + cards), then a call to action.
 export default function HomePage() {
-  const { datasets, stats, themeCounts } = useCatalogue()
+  const { datasets, stats, themeCounts, loading } = useCatalogue()
   return (
     <>
       <HeroSlider datasets={datasets} stats={stats} />
@@ -20,7 +21,7 @@ export default function HomePage() {
           ['eye', stats?.views, 'Dataset views'],
         ].map(([icon, n, label]) => (
           <div key={label} className="stat"><span className="stat-icon"><Icon name={icon} size={22} /></span>
-            <div><b>{fmtNumber(n)}</b><span>{label}</span></div></div>
+            <div><b>{loading && !stats ? <Skel w={56} h={22} style={{ margin: '2px 0 4px' }} /> : fmtNumber(n)}</b><span>{label}</span></div></div>
         ))}
       </section>
 
