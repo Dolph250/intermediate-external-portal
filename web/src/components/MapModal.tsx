@@ -106,7 +106,7 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
               : state === 'loading' ? 'Loading map…' : state}</span></div>
           <button onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </header>
-        <div className="map-wrap">
+        <div className="mapmodal-wrap">
           <div ref={box} className="map-box" />
           {/* a skeleton until the features or the image are drawn */}
           {state === 'loading' && <SkelMap overlay label="Loading the map…" />}

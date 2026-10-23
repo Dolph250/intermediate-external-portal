@@ -11,7 +11,7 @@ export default function MapModalLazy(props: { dataset?: any; onClose?: any }) {
       <div className="modal-backdrop">
         <div className="modal map-modal" role="dialog" aria-label={`Map of ${props.dataset.title || 'the dataset'}`}>
           <header><div><b>{props.dataset.title}</b><span>Opening the map…</span></div></header>
-          <div className="map-wrap"><SkelMap label="Opening the map…" /></div>
+          <div className="mapmodal-wrap"><SkelMap label="Opening the map…" /></div>
         </div>
       </div>}>
       <MapModal {...props} />
