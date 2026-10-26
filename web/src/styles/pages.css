@@ -340,3 +340,6 @@
 @keyframes dl-slide { 0% { left: -35%; } 100% { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .dl-track.indeterminate .dl-fill { animation: none; left: 0; width: 100%; opacity: .45; } }
 .dl-progress p { margin: 6px 0 0; }
+.filter-box button.empty { color: var(--ink-3); cursor: default; }
+.filter-box button.empty i { opacity: .45; }
+.filter-box button.empty:hover { background: none; }

@@ -16,5 +16,23 @@ export const THEMES = {
   Imagery:        { label: 'Imagery',         color: '#2E7D4F', image: `${BASE}slides/other.jpg`,       icon: 'satellite' },
   Other:          { label: 'Other',           color: '#5C6B7A', image: `${BASE}slides/other.jpg`,       icon: 'satellite' },
 }
-export const themeOf = (name) => THEMES[name] || { ...THEMES.Other, label: name || 'Other' }
+// Catalogue tag names however they are spelled (Theme.boundary, Theme.Social_Services, Theme.Minerals ...)
+// mapped onto the keys above, so a dataset never falls into "Other" because of a spelling.
+const ALIASES: Record<string, keyof typeof THEMES> = {
+  electricity: 'Electricity', energy: 'Electricity', power: 'Electricity',
+  telecom: 'Telecom', telecoms: 'Telecom', telecommunication: 'Telecom', telecommunications: 'Telecom', ict: 'Telecom',
+  transport: 'Transport', transportation: 'Transport', roads: 'Transport', mobility: 'Transport',
+  water: 'Water', watersanitation: 'Water', wash: 'Water',
+  socialservices: 'SocialServices', social: 'SocialServices', services: 'SocialServices', health: 'SocialServices', education: 'SocialServices',
+  boundaries: 'Boundaries', boundary: 'Boundaries', admin: 'Boundaries', administrative: 'Boundaries', administrativeboundaries: 'Boundaries',
+  mining: 'Mining', mines: 'Mining', minerals: 'Mining', quarry: 'Mining',
+  environment: 'Environment', environmental: 'Environment', forest: 'Environment', forestry: 'Environment', climate: 'Environment',
+  agriculture: 'Agriculture', agricultural: 'Agriculture', farming: 'Agriculture', crops: 'Agriculture',
+  buildings: 'Buildings', building: 'Buildings', housing: 'Buildings', settlements: 'Buildings', urban: 'Buildings',
+  imagery: 'Imagery', image: 'Imagery', images: 'Imagery', satellite: 'Imagery', earthobservation: 'Imagery',
+  other: 'Other', '': 'Other',
+}
+/** The THEMES key for a catalogue theme name; a theme not listed above keeps its own name. */
+export const themeKey = (name?: string) => ALIASES[String(name || '').toLowerCase().replace(/[^a-z]/g, '')] || name || 'Other'
+export const themeOf = (name?: string) => THEMES[themeKey(name)] || { ...THEMES.Other, label: String(name || 'Other').replace(/[_-]+/g, ' ') }
 export const HERO_IMAGE = `${BASE}slides/hero.jpg`
