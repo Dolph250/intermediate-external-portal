@@ -199,3 +199,48 @@ html[data-theme="dark"] { --skel: #1C2E43; --skel-hi: rgba(255, 255, 255, .06); 
 .skel-map-shapes circle, .skel-map-shapes rect { fill: var(--surface-2); }
 .skel-map-label { position: relative; margin-bottom: 22px; padding: 7px 14px; border-radius: 999px; background: var(--surface);
   border: 1px solid var(--line); font-size: .85rem; color: var(--ink-2); box-shadow: 0 6px 18px -10px rgba(0, 0, 0, .35); }
+
+/* ---- Map window: like the internal catalogue's (large, basemap buttons in the header, status bar) ---- */
+.pmap-scrim { position: fixed; inset: 0; z-index: 1000; background: rgba(4, 20, 38, .55); backdrop-filter: blur(3px); animation: fadeIn .15s ease; }
+.pmap { position: fixed; inset: 5vh 5vw; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 30px 70px -30px rgba(5, 12, 25, .7); animation: popIn .2s ease; }
+.pmap-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 13px 18px; border-bottom: 1px solid var(--line); }
+.pmap-title { min-width: 0; }
+.pmap-title > b { display: block; font-size: 1.02rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pmap-title code { display: block; background: none; padding: 0; font-family: inherit; font-size: .78rem; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pmap-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; margin-top: 3px; font-size: .84rem; color: var(--ink-2); }
+.pmap-meta i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.pmap-actions { display: flex; align-items: center; gap: 12px; flex: none; }
+.pmap-basemaps { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.pmap-basemaps button { background: var(--surface); border: 0; border-right: 1px solid var(--line); padding: 7px 13px; font: inherit; font-size: .8rem;
+  color: var(--ink-2); cursor: pointer; transition: background .15s, color .15s; }
+.pmap-basemaps button:last-child { border-right: 0; }
+.pmap-basemaps button:hover { background: var(--surface-2); color: var(--ink); }
+.pmap-basemaps button[aria-pressed="true"] { background: var(--rsa-blue); color: #fff; }
+.pmap-x { border: 1px solid var(--line); background: var(--surface); color: var(--ink); width: 36px; height: 36px; border-radius: 10px; cursor: pointer;
+  display: grid; place-items: center; }
+.pmap-x:hover { background: var(--surface-2); }
+.pmap-body { position: relative; flex: 1; min-height: 0; display: flex; }
+.pmap-canvas { flex: 1; min-width: 0; }
+.pmap-body > .skel-map:not(.over) { flex: 1; }
+.pmap-foot { padding: 9px 18px; border-top: 1px solid var(--line); font-size: .8rem; color: var(--ink-2); }
+.pmap-foot.bad { color: #B3261E; }
+.pmap .leaflet-container { background: var(--surface-2); font: inherit; }
+html[data-theme="dark"] .pmap .leaflet-bar a { background: var(--surface); color: var(--ink); border-color: var(--line); }
+@media (max-width: 760px) {
+  .pmap { inset: 0; border-radius: 0; }
+  .pmap-head { flex-wrap: wrap; padding: 10px 12px; }
+  .pmap-actions { width: 100%; justify-content: space-between; }
+  .pmap-basemaps { flex: 1; } .pmap-basemaps button { flex: 1; padding: 7px 4px; }
+}
+
+/* ---- Dataset cards: lift and zoom a little on hover, the picture zooms inside its frame ---- */
+.dcard { transition: transform .28s cubic-bezier(.2, .8, .2, 1), box-shadow .28s ease, border-color .2s ease; will-change: transform; }
+.dcard:hover, .dcard:focus-within { transform: translateY(-6px) scale(1.025); box-shadow: 0 22px 44px -20px rgba(0, 60, 100, .5), 0 4px 12px -6px rgba(0, 0, 0, .18);
+  border-color: rgba(0, 157, 215, .5); z-index: 2; }
+.dcard-img { transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
+.dcard:hover .dcard-img { transform: scale(1.07); }
+@media (prefers-reduced-motion: reduce) {
+  .dcard, .dcard-img { transition: none; }
+  .dcard:hover, .dcard:focus-within, .dcard:hover .dcard-img { transform: none; }
+}

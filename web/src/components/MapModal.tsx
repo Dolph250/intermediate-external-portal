@@ -8,6 +8,24 @@ import { secureFetch } from '../store/baseQuery'
 import { datasetKind } from './getdata/zipDownload'
 import { themeOf } from '../data/themes'
 
+// The same four basemaps, switched the same way, as the map window of the internal catalogue.
+const esriTiles = (service: string) => `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`
+const BASEMAPS = {
+  Satellite: { url: esriTiles('World_Imagery'), attribution: 'Imagery © Esri, Maxar, Earthstar Geographics', maxZoom: 19,
+    // Esri imagery carries no place names, so labels go on top of it
+    labels: esriTiles('Reference/World_Boundaries_and_Places') },
+  Topographic: { url: esriTiles('World_Topo_Map'), attribution: '© Esri, HERE, Garmin, FAO, NOAA, USGS', maxZoom: 19 },
+  Streets: { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap contributors', maxZoom: 19 },
+  Grey: { url: esriTiles('Canvas/World_Light_Gray_Base'), attribution: '© Esri, HERE, Garmin', maxZoom: 16,
+    labels: esriTiles('Canvas/World_Light_Gray_Reference') },
+} as const
+type Base = keyof typeof BASEMAPS
+const BASE_KEY = 'rsa-portal-basemap'
+const savedBase = (): Base => {
+  try { const b = localStorage.getItem(BASE_KEY); if (b && b in BASEMAPS) return b as Base } catch {}
+  return 'Satellite'
+}
+
 // Map preview of a dataset on a basemap: the features of a vector dataset, or the image of a
 // raster dataset (a GeoTIFF from GET /datasets/{fqn}/raster, drawn in the browser by gis.ts).
 export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?: any; children?: any }) {
@@ -15,31 +33,16 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
   const [state, setState] = useState('loading')
   const [count, setCount] = useState(0)
   const [raster, setRaster] = useState(null)       // { bands, crs } once an image is drawn
+  const [base, setBase] = useState<Base>(savedBase)
+  const mapRef = useRef<L.Map | null>(null)
+  const tilesRef = useRef<L.TileLayer[]>([])
 
   useEffect(() => {
     if (!dataset) return
     const color = themeOf(dataset.theme).color
     const map = L.map(box.current, { zoomControl: true }).setView([-1.95, 29.9], 8)
-    const esri = (service, extra = {}) => L.tileLayer(
-      `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`,
-      { maxZoom: 19, attribution: 'Tiles &copy; Esri · Rwanda Space Agency', ...extra })
-    const basemaps = {
-      'Streets (OpenStreetMap)': L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '&copy; OpenStreetMap contributors · Rwanda Space Agency' }),
-      'Satellite (Esri)': esri('World_Imagery'),
-      'Topographic (Esri)': esri('World_Topo_Map'),
-      'Light grey (Esri)': esri('Canvas/World_Light_Gray_Base', { maxZoom: 16 }),
-      'Dark (CARTO)': L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        maxZoom: 19, attribution: '&copy; OpenStreetMap contributors &copy; CARTO' }),
-    }
-    const overlays = {
-      'Place names & boundaries': esri('Reference/World_Boundaries_and_Places', { pane: 'overlayPane', zIndex: 450 }),
-    }
-    const saved = (() => { try { return localStorage.getItem('rsa-portal-basemap') } catch { return null } })()
-    ;(basemaps[saved] || basemaps['Streets (OpenStreetMap)']).addTo(map)
-    L.control.layers(basemaps, overlays, { position: 'topright', collapsed: window.innerWidth < 700 }).addTo(map)
+    mapRef.current = map
     L.control.scale({ imperial: false }).addTo(map)
-    map.on('baselayerchange', (e) => { try { localStorage.setItem('rsa-portal-basemap', e.name) } catch {} })
     let cancelled = false
     if (datasetKind(dataset) === 'raster') {
       (async () => {
@@ -92,25 +95,56 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
     const esc = (e) => e.key === 'Escape' && onClose()
     document.addEventListener('keydown', esc)
     setTimeout(() => map.invalidateSize(), 50)
-    return () => { cancelled = true; map.remove(); document.removeEventListener('keydown', esc) }
+    return () => { cancelled = true; mapRef.current = null; tilesRef.current = []; map.remove(); document.removeEventListener('keydown', esc) }
   }, [dataset])
 
+  // The basemap: swapped in place, the data stays on top
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    tilesRef.current.forEach(t => t.remove())
+    const cfg = BASEMAPS[base]
+    const tiles = [L.tileLayer(cfg.url, { attribution: `${cfg.attribution} · Rwanda Space Agency`, maxZoom: cfg.maxZoom })]
+    if ('labels' in cfg) tiles.push(L.tileLayer(cfg.labels, { maxZoom: cfg.maxZoom, pane: 'shadowPane' }))
+    tiles.forEach(t => t.addTo(map))
+    tilesRef.current = tiles
+    try { localStorage.setItem(BASE_KEY, base) } catch {}
+  }, [base, dataset])
+
   if (!dataset) return null
+  const th = themeOf(dataset.theme)
+  const status = state === 'ready'
+    ? (raster ? `Image · ${raster.bands} band${raster.bands > 1 ? 's' : ''}${raster.crs ? ` · ${raster.crs}` : ''} · click it for pixel values`
+      : `${count.toLocaleString()} feature${count === 1 ? '' : 's'} · click one for details`)
+    : state === 'loading' ? 'Loading the map…' : state
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal map-modal" role="dialog" aria-label={`Map of ${dataset.title}`} onClick={(e) => e.stopPropagation()}>
-        <header>
-          <div><b>{dataset.title}</b>
-            <span>{state === 'ready'
-              ? (raster ? `Image · ${raster.bands} band${raster.bands > 1 ? 's' : ''} · click it for pixel values` : `${count.toLocaleString()} features · click one for details`)
-              : state === 'loading' ? 'Loading map…' : state}</span></div>
-          <button onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
-        </header>
-        <div className="mapmodal-wrap">
-          <div ref={box} className="map-box" />
+    <div className="pmap-scrim" onClick={onClose}>
+      <div className="pmap" role="dialog" aria-modal="true" aria-label={`Map of ${dataset.title}`} onClick={(e) => e.stopPropagation()}>
+        <div className="pmap-head">
+          <div className="pmap-title">
+            <b>{dataset.title}</b>
+            {dataset.name && dataset.name !== dataset.title && <code>{dataset.name}</code>}
+            <span className="pmap-meta">
+              <i style={{ background: th.color }} />{th.label}
+              {dataset.source && <> · {dataset.source}</>}
+              {dataset.owners?.length > 0 && <> · Owner: <b>{dataset.owners.join(', ')}</b></>}
+            </span>
+          </div>
+          <div className="pmap-actions">
+            <div className="pmap-basemaps" role="group" aria-label="Basemap">
+              {(Object.keys(BASEMAPS) as Base[]).map(b => (
+                <button key={b} type="button" aria-pressed={base === b} onClick={() => setBase(b)}>{b}</button>
+              ))}
+            </div>
+            <button type="button" className="pmap-x" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
+          </div>
+        </div>
+        <div className="pmap-body">
+          <div ref={box} className="pmap-canvas" />
           {/* a skeleton until the features or the image are drawn */}
           {state === 'loading' && <SkelMap overlay label="Loading the map…" />}
         </div>
+        <div className={`pmap-foot${state !== 'ready' && state !== 'loading' ? ' bad' : ''}`} role="status">{status}</div>
       </div>
     </div>
   )

@@ -8,10 +8,11 @@ export interface CatalogueState { datasets: Dataset[]; stats: any; loading: bool
 /** quiet: refresh in the background without showing the loader */
 export type LoadOpts = { quiet?: boolean } | void
 import { getDatasets, getStats } from '../../services/api'
+import { themeKey } from '../../data/themes'
 
 export const loadCatalogue = createAsyncThunk<{ datasets: Dataset[]; stats: any }, LoadOpts>('catalogue/load', async () => {
   const [d, s] = await Promise.all([getDatasets(), getStats().catch(() => null)])
-  return { datasets: d.datasets || [], stats: s }
+  return { datasets: (d.datasets || []).map((x: Dataset) => ({ ...x, theme: themeKey(x.theme) })), stats: s }
 })
 
 const catalogueSlice = createSlice({
