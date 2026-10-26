@@ -7,6 +7,7 @@ import { getMapGeojson, rasterUrl } from '../services/api'
 import { secureFetch } from '../store/baseQuery'
 import { datasetKind } from './getdata/zipDownload'
 import { themeOf } from '../data/themes'
+import { cleanGeojson } from './cleanGeojson'
 
 // The same four basemaps, switched the same way, as the map window of the internal catalogue.
 const esriTiles = (service: string) => `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`
@@ -77,7 +78,7 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
     } else getMapGeojson(dataset.fqn)
       .then((gj) => {
         if (cancelled) return
-        const layer = L.geoJSON(gj, {
+        const layer = L.geoJSON(cleanGeojson(gj) as any, {
           style: { color, weight: 2, fillColor: color, fillOpacity: 0.25 },
           pointToLayer: (_, ll) => L.circleMarker(ll, { radius: 4, color: '#fff', weight: 1, fillColor: color, fillOpacity: 0.9 }),
           onEachFeature: (f, l) => {
@@ -86,7 +87,7 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
             if (rows) l.bindPopup(`<table class="map-pop">${rows}</table>`)
           },
         }).addTo(map)
-        setCount(gj.features?.length || 0)
+        setCount(layer.getLayers().length)
         const b = layer.getBounds()
         if (b.isValid()) map.fitBounds(b, { padding: [20, 20] })
         setState('ready')

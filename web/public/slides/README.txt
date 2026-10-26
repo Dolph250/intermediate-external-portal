@@ -6,7 +6,8 @@ Put the slide photos here (JPG, about 1920x1000, under 400 KB each):
   transport.jpg     buses
   water.jpg         water treatment
   boundaries.jpg    a map of Rwanda
-  social.jpg        schools / health
+  socialservices.jpg schools / health
+  mining.jpg  environment.jpg  agriculture.jpg  buildings.jpg   the newer themes
   other.jpg         anything general
 
 The same photos are used on dataset cards. The internal GeoHub portal already

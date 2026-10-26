@@ -46,6 +46,7 @@ Run (Windows cmd, from D:\\dbinfra\\geohub-portal):
 import csv
 import io
 import json
+import math
 import os
 import secrets
 import sys
@@ -801,10 +802,36 @@ def _round(coords, nd):
     return [_round(c, nd) for c in coords]
 
 
+def _position_ok(p):
+    return (isinstance(p, (list, tuple)) and len(p) >= 2
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in p[:2]))
+
+
+def _clean_coords(c):
+    """Coordinates without empty parts or positions that are not two finite numbers
+    (ArcGIS sends empty points as [] or NaN): None when nothing is left."""
+    if _position_ok(c):
+        return c
+    if not isinstance(c, (list, tuple)) or not c or isinstance(c[0], (int, float)) or c[0] is None:
+        return None
+    kept = [x for x in (_clean_coords(y) for y in c) if x is not None]
+    return kept or None
+
+
+def _clean_geometry(g):
+    if not isinstance(g, dict):
+        return None
+    if g.get("type") == "GeometryCollection":
+        parts = [x for x in (_clean_geometry(y) for y in g.get("geometries") or []) if x]
+        return {"type": "GeometryCollection", "geometries": parts} if parts else None
+    c = _clean_coords(g.get("coordinates"))
+    return {"type": g.get("type"), "coordinates": c} if c is not None else None
+
+
 def _shape_features(feats, round_to=None, fields=None):
     out = []
     for f in feats:
-        g = f.get("geometry")
+        g = _clean_geometry(f.get("geometry"))
         if not g:
             continue
         if round_to is not None and g.get("coordinates") is not None:
