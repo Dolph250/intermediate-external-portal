@@ -61,6 +61,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
+import om_profile  # noqa: F401  - OM_PROFILE picks Collate / local / public OpenMetadata
 OM = os.environ.get("OM_URL", "http://localhost:8585/api/v1")
 OM_TOKEN = os.environ.get("OM_TOKEN", "")
 PORT = int(os.environ.get("ACCESS_PORT", "8030"))

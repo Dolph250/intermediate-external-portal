@@ -99,6 +99,7 @@ try:
 except ImportError:
     mailer = None
 
+import om_profile  # noqa: F401  - OM_PROFILE picks Collate / local / public OpenMetadata
 OM = os.environ.get("OM_URL", "http://localhost:8585/api/v1").rstrip("/")
 OM_TOKEN = os.environ.get("OM_TOKEN", "")
 # Schemas to publish (service.database.schema, comma separated). Empty or "*" = every
