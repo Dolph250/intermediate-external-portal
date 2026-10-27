@@ -28,7 +28,14 @@ import html
 import os
 import smtplib
 import ssl
+import sys
 import time
+
+for _stream in (sys.stdout, sys.stderr):       # never fail on "—" or "é" in a log line
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except Exception:                          # noqa: BLE001
+        pass
 from email.message import EmailMessage
 
 
@@ -74,7 +81,68 @@ def _button(url, label):
             f'color:#fff;padding:12px 24px;border-radius:999px;text-decoration:none;font-weight:600">{label}</a></p>')
 
 
+def _outline_button(url, label):
+    return (f'<a href="{html.escape(url)}" style="display:inline-block;margin:0 6px 8px 0;border:1.5px solid #009DD7;'
+            f'color:#0079A8;padding:9px 18px;border-radius:999px;text-decoration:none;font-weight:600;font-size:14px">{label}</a>')
+
+
+def _solid_button(url, label):
+    return (f'<a href="{html.escape(url)}" style="display:inline-block;margin:0 6px 8px 0;background:#009DD7;'
+            f'border:1.5px solid #009DD7;color:#fff;padding:9px 18px;border-radius:999px;text-decoration:none;'
+            f'font-weight:600;font-size:14px">{label}</a>')
+
+
+def is_raster(r, fqn=None):
+    """Is this dataset an image? access_api / public_api note it on the request ("dataKinds")."""
+    kinds = r.get("dataKinds") or {}
+    return kinds.get(fqn or r.get("dataset")) == "raster"
+
+
+def dataset_links(r, fqn):
+    """The dataset's page on the public portal, one link per action. ?signin=1: the portal asks
+    the person to sign in first (if needed), then opens that exact place."""
+    from urllib.parse import quote
+    page = f"/datasets/{quote(fqn, safe='')}?tab=data&view="
+    return {
+        "preview": portal_link(r, f"{page}preview&signin=1"),
+        "visualize": portal_link(r, f"{page}visualize&signin=1"),
+        "api": portal_link(r, f"{page}download&focus=code&signin=1"),
+        "download": portal_link(r, f"{page}download&signin=1"),
+    }
+
+
+def _dataset_buttons(r, fqn):
+    """One button, "Access data": it opens the dataset's Download tab, which has everything
+    (format choice, metadata, README, Jupyter, and code in Python, curl, R and JavaScript)."""
+    L = dataset_links(r, fqn)
+    return (f'<p style="margin:14px 0 6px">' + _solid_button(L["download"], "Access data") + "</p>"
+            + '<p style="color:#55636F;font-size:13px;margin:0 0 6px">'
+            + ("The image as GeoTIFF with its metadata (JSON) and a README, "
+               if is_raster(r, fqn) else
+               "Choose the format (GeoJSON, Shapefile, CSV, KML, GeoPackage, Excel…), with the metadata (JSON) and a README, ")
+            + "plus Jupyter and ready-to-run code in Python, curl, R and JavaScript.</p>")
+
+
+def _code_example(c, fqn, tok, raster):
+    """The short Python example in the email: rows for a table/layer, the GeoTIFF zip for an image."""
+    if raster:
+        return (f"import io, zipfile, requests, rasterio\n"
+                f"r = requests.get(\"{c['public']}/data/{fqn}/download/geotiff\",\n"
+                f"    params={{\"token\": \"{tok}\"}}, timeout=600)\n"
+                f"zipfile.ZipFile(io.BytesIO(r.content)).extractall(\"image\")\n"
+                f"# then: rasterio.open(\"image/<name>.tif\")")
+    return (f"import requests\nrows = requests.get(\"{c['public']}/data/{fqn}\",\n"
+            f"    params={{\"token\": \"{tok}\", \"limit\": 1000}}).json()")
+
+
+LAYOUT = "2026-10-27: one Access data button"     # printed at start-up: shows which mailer.py is running
+
+
 def check():
+    return f"{_check_smtp()}  [email layout {LAYOUT}]"
+
+
+def _check_smtp():
     """Start-up check: can we log in to the mail server? Returns a one-line status."""
     c = _cfg()
     if not c["host"]:
@@ -175,30 +243,49 @@ def request_received(r):
     return res
 
 
-def approved(r, days):
+def approved(r, days, automatic=False):
     c = _cfg()
     ds = r.get("datasetTitle") or r.get("dataset")
     fqn, tok = r["dataset"], r["token"]
     expires = time.strftime("%d %B %Y", time.localtime(r["expires"])) if r.get("expires") else "never"
+    raster = is_raster(r, fqn)
     rows = f"{c['public']}/data/{fqn}?token={tok}&limit=100"
     csv = f"{c['public']}/data/{fqn}/download.csv?token={tok}"
-    py = (f"import requests\nrows = requests.get(\"{c['public']}/data/{fqn}\",\n"
-          f"    params={{\"token\": \"{tok}\", \"limit\": 1000}}).json()")
-    text = (f"Hello {r['name']},\n\nYour request for \"{ds}\" was approved.\n\n"
+    tif = f"{c['public']}/data/{fqn}/download/geotiff?token={tok}"
+    py = _code_example(c, fqn, tok, raster)
+    # Public portal requests: buttons that open the dataset's page (sign in first if needed).
+    portal = r.get("source") == "public" or bool(r.get("portalUrl"))
+    links = dataset_links(r, fqn) if portal else None
+    how = "approved automatically" if automatic else "approved"
+    direct = (f"Image as GeoTIFF (zip):  {tif}\n" if raster
+              else f"Rows as JSON:  {rows}\nWhole table as CSV:  {csv}\n")
+    on_portal = (f"Access data (sign in with your portal account):\n{links['download']}\n\n") if links else ""
+    text = (f"Hello {r['name']},\n\nYour request for \"{ds}\" was {how}.\n\n"
             f"Access token: {tok}\nValid until: {expires}\n\n"
-            f"Rows as JSON:  {rows}\nWhole table as CSV:  {csv}\n\nIn Python:\n{py}\n\n"
+            + (on_portal if links else f"{direct}\nIn Python:\n{py}\n\n") +
             "Keep the token private: anyone holding it can read this dataset, and every "
             "download is logged against it.\n")
-    return send(r["email"], f"GeoHub: access approved for {ds}", text, _wrap(
-        "Your access was approved",
+    subject = (f"RSA Geospatial Data Portal: access granted for {ds}" if automatic
+               else f"GeoHub: access approved for {ds}")
+    note = (" automatically. RSA reviews access regularly and may revoke a token that is misused"
+            if automatic else "")
+    return send(r["email"], subject, text, _wrap(
+        "Your access is ready" if automatic else "Your access was approved",
         f"<p>Hello {html.escape(r['name'])},</p><p>Your request for <b>{html.escape(ds)}</b> "
-        f"was approved.</p><p style=\"background:#EAF6FB;border-left:3px solid #009DD7;"
+        f"was approved{note}.</p><p style=\"background:#EAF6FB;border-left:3px solid #009DD7;"
         f"padding:10px 12px\">Access token<br><code style=\"font-size:14px\">{tok}</code><br>"
         f"<span style=\"color:#55636F\">Valid until {expires}</span></p>"
-        f"<p><a href=\"{html.escape(rows)}\">Rows as JSON</a> &nbsp;·&nbsp; "
-        f"<a href=\"{html.escape(csv)}\">Download CSV</a></p>"
-        f"<pre style=\"background:#F4F6F8;padding:10px;font-size:12px\">{html.escape(py)}</pre>"
-        f"<p>Keep the token private: every download is logged against it.</p>"))
+        # Public portal: like the data request email - the token and one "Access data" button
+        # (sign in first; the dataset opens on its Download tab, which has the code and Jupyter too).
+        + (_dataset_buttons(r, fqn)
+           + '<p style="color:#55636F;font-size:13px">Sign in to the portal; the dataset opens on its '
+             "<b>Download</b> tab.</p>" if portal else
+           (f"<p style=\"font-size:13px\">Direct link: <a href=\"{html.escape(tif)}\">Image as GeoTIFF (zip)</a></p>"
+            if raster else
+            f"<p style=\"font-size:13px\">Direct links: <a href=\"{html.escape(rows)}\">Rows as JSON</a> &nbsp;·&nbsp; "
+            f"<a href=\"{html.escape(csv)}\">Download CSV</a></p>")
+           + f"<pre style=\"background:#F4F6F8;padding:10px;font-size:12px;white-space:pre-wrap;word-break:break-all\">{html.escape(py)}</pre>")
+        + f"<p style=\"color:#55636F\">Keep the token private: every download is logged against it.</p>"))
 
 
 def revoked(r):
@@ -260,33 +347,41 @@ def package_requested(entries):
 
 
 def package_approved(r, days):
-    """Approved: a link to the portal; after signing in the requester lands on My data access
-    with this request open: Download data (data + metadata + README) and Get token."""
+    """Approved: one "Access data" button to My data access (sign in first if needed), where the
+    request has a "Get data" window per dataset: download, metadata, README, Jupyter, code. It also
+    works for datasets that are not published on the portal (e.g. from GeoHub Enterprise)."""
     fqns = r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])
     titles = r.get("datasetTitles") or [f.split(".")[-1] for f in fqns]
     until = _days_left(r)
     asked = r.get("dataRequested")
     link = portal_link(r, f"/profile?tab=access&request={r['id']}")
+    pairs = list(zip(fqns, titles))
     text = (f"Hello {r['name']},\n\nYour data request{f' ({asked})' if asked else ''} was approved.\n\n"
             "Datasets:\n" + "".join(f"  - {t}\n" for t in titles) + "\n"
+            + (f"Access token: {r['token']}\n\n" if r.get("token") else "")
             + (f"Note from the RSA team: {r['decisionReason']}\n\n" if r.get("decisionReason") else "")
-            + f"Get your data here (sign in with your portal account):\n{link}\n\n"
-            "There you can: Download data - a zip with the data, metadata.json and README.md;\n"
-            "               Get token     - your API token to read the data from code.\n\n"
+            + f"Access data (sign in with your portal account):\n{link}\n\n"
             f"Access lasts until {until} (30 days). Cite the Rwanda Space Agency when you use the data.\n")
-    items = "".join(f"<li>{html.escape(t)}</li>" for t in titles)
+    items = "".join(
+        f"<li>{html.escape(t)}"
+        + (' <span style="background:#F57F29;color:#fff;border-radius:999px;padding:1px 8px;font-size:11px">Image</span>'
+           if is_raster(r, f) else "") + "</li>" for f, t in pairs)
+    token_box = (f"<p style=\"background:#EAF6FB;border-left:3px solid #009DD7;padding:10px 12px\">Access token "
+                 f"(for all these datasets)<br><code style=\"font-size:14px\">{html.escape(r['token'])}</code><br>"
+                 f"<span style=\"color:#55636F\">Valid until {until}</span></p>") if r.get("token") else ""
     return send(r["email"], "Rwanda Space Agency: your data request was approved", text, _wrap(
         "Your data request was approved",
         f"<p>Hello {html.escape(r['name'])},</p><p>Your data request"
         f"{(' (<i>' + html.escape(asked) + '</i>)') if asked else ''} was approved.</p>"
-        f"<p><b>Datasets</b></p><ul>{items}</ul>"
+        + token_box
+        + f"<p style=\"margin-bottom:4px\"><b>Your datasets</b></p><ul style=\"margin-top:4px\">{items}</ul>"
         + (f"<p style=\"background:#F4F6F8;border-left:3px solid #009DD7;padding:10px 12px\"><b>Note from the "
            f"RSA team:</b> {html.escape(r['decisionReason'])}</p>" if r.get("decisionReason") else "")
-        + _button(link, "Get my data")
-        + "<p>Sign in with your portal account. You will land on <b>My data access</b>, where you can:</p>"
-        "<ul><li><b>Download data</b>: a zip with the data, <code>metadata.json</code> and <code>README.md</code></li>"
-        "<li><b>Get token</b>: your API token to read the data from Python, R or any HTTP client</li></ul>"
-        f"<p style=\"color:#55636F\">Access lasts until <b>{until}</b> (30 days). "
+        + f'<p style="margin:14px 0 6px">' + _solid_button(link, "Access data") + "</p>"
+        + '<p style="color:#55636F;font-size:13px;margin:0 0 6px">Sign in to the portal; your request opens in '
+          "<b>My data access</b>. Use <b>Get data</b> for each dataset: download (with its metadata and README), "
+          "Jupyter, and code in Python, curl, R and JavaScript.</p>"
+        + f"<p style=\"color:#55636F\">Access lasts until <b>{until}</b> (30 days). "
         "Cite the Rwanda Space Agency when you use the data.</p>"))
 
 

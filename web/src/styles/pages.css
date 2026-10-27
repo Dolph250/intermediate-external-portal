@@ -158,6 +158,77 @@
   .section-title { font-size: 1.3rem; margin: 40px 0 16px; }
 }
 
+/* ===== dataset > Get the data: sub-tabs Preview / Visualize / Download ===== */
+.subtabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 22px; background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: var(--radius-pill); max-width: 100%; overflow-x: auto; }
+.subtabs button { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; font: inherit; font-weight: 600;
+  color: var(--ink-2); padding: 8px 18px; border-radius: var(--radius-pill); cursor: pointer; white-space: nowrap; }
+.subtabs button:hover { color: var(--ink); }
+.subtabs button.active { background: var(--surface); color: var(--rsa-blue); box-shadow: var(--shadow); }
+.subtabs button:focus-visible, .seg button:focus-visible { outline: 3px solid var(--rsa-blue); outline-offset: 1px; }
+
+/* small segmented control: preview formats, basemaps */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); flex-wrap: wrap; }
+.seg button { border: 0; border-right: 1px solid var(--line); background: none; font: inherit; font-size: .88rem; font-weight: 600;
+  color: var(--ink-2); padding: 7px 14px; cursor: pointer; }
+.seg button:last-child { border-right: 0; }
+.seg button.on { background: var(--rsa-blue); color: #fff; }
+
+.preview-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 12px; }
+.preview-bar p { margin: 0; }
+.preview-code pre { max-height: 440px; }
+
+.map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 12px; }
+.map-tools .check-line { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.map-tools .btn { margin-left: auto; }
+.map-canvas { height: min(560px, 70vh); min-height: 340px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; z-index: 0; }
+.data-map > p { margin: 10px 0 0; }
+.map-wrap { position: relative; }
+.map-badge { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 500; background: rgba(15,30,46,.85);
+  color: #fff; font-size: .85rem; font-weight: 600; padding: 6px 14px; border-radius: 999px; pointer-events: none; white-space: nowrap; }
+.data-map > .map-note { margin: 10px 0 0; }
+.map-popup { border-collapse: collapse; font-size: .82rem; }
+.map-popup th { text-align: left; color: #44566A; padding: 2px 10px 2px 0; font-weight: 600; vertical-align: top; }
+.map-popup td { color: #0F1E2E; padding: 2px 0; }
+
+.download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 6px 0 24px; }
+.download-card { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--surface-2); color: var(--ink); }
+.download-card:hover { border-color: var(--rsa-blue); text-decoration: none; }
+.download-card svg { color: var(--rsa-blue); flex: none; margin-top: 2px; }
+.download-card b { display: block; }
+.snippets-title { margin-top: 8px; }
+@media (max-width: 640px) {
+  .subtabs { display: flex; }
+  .subtabs button { flex: 1; justify-content: center; padding: 8px 10px; }
+  .map-tools .btn { margin-left: 0; }
+}
+
+/* Download: one ZIP with the data in its own format + metadata.json */
+.download-main { max-width: 640px; padding: 18px 20px; margin-bottom: 24px; border-color: var(--rsa-blue); }
+.download-main b { font-size: 1.05rem; }
+.download-main code { font-size: .82rem; background: var(--surface-2, rgba(0,157,215,.08)); padding: 1px 5px; border-radius: 5px; }
+.download-main { width: 100%; text-align: left; font: inherit; color: inherit; background: var(--surface); cursor: pointer; }
+.download-main:disabled { opacity: .7; cursor: progress; }
+
+/* Preview: row numbers and the "show all columns" bar */
+.table.compact th.row-no, .table.compact td.row-no { color: var(--muted, #6b7a8a); text-align: right; width: 1%; white-space: nowrap; }
+.preview-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; }
+.preview-more + p { margin-top: 10px; }
+.table-wrap + p { margin-top: 10px; }
+
+/* Preview panel (Get the data > Preview) */
+.preview-panel { display: flex; flex-direction: column; gap: 12px; }
+.preview-panel > p { margin: 0; }
+.preview-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
+.preview-head h3 { margin: 0 0 2px; font-size: 1.15rem; }
+.preview-head p { margin: 0; }
+.preview-table th { font-size: .78rem; font-weight: 700; letter-spacing: .02em; color: var(--muted, #6b7a8a); white-space: nowrap; }
+.preview-table td { white-space: nowrap; }
+.preview-empty { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--radius); }
+.preview-empty p { margin: 0; }
+.preview-empty svg { color: var(--rsa-blue); flex: none; margin-top: 2px; }
+.preview-foot { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line); }
 /* Citation card (Overview tab) */
 .cite { margin-top: 28px; border: 1px solid var(--line); border-radius: 16px; padding: 22px; background: var(--surface); }
 .cite-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 16px; }
@@ -175,3 +246,115 @@
 .cite-copy:hover { border-color: var(--rsa-blue); color: var(--rsa-blue); }
 .cite-text { margin: 0; padding: 16px 20px; border-left: 4px solid var(--rsa-blue); line-height: 1.7; color: var(--ink); word-break: break-word; }
 @media (max-width: 640px) { .cite { padding: 16px; } .cite-text { padding: 14px; } }
+
+/* ===== Get the data > Download: "Analyse this dataset in Jupyter" ===== */
+.notebook-cta { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+  margin: 18px 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.notebook-cta h3 { margin: 0 0 2px; font-size: 1.02rem; }
+.notebook-cta p { margin: 0; }
+
+/* ===== dataset description sections ===== */
+.desc-blocks { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.desc-blocks .detail-desc { margin: 0; }
+.desc-line { display: block; }
+.desc-facts { margin: 0; color: var(--ink-2); }
+.desc-facts b, .desc-callout b { color: var(--ink); }
+.desc-heading { margin: 8px 0 0; font-size: 1rem; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
+.desc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 22px; margin: 0; }
+.desc-list > div { border-left: 3px solid var(--rsa-blue); padding: 2px 0 2px 12px; }
+.desc-list dt { font-size: .76rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; color: var(--ink-3); }
+.desc-list dd { margin: 2px 0 0; color: var(--ink); }
+.desc-callout { margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(247, 148, 29, .1);
+  border: 1px solid rgba(247, 148, 29, .3); color: var(--ink-2); }
+
+.desc-bullets { margin: 0; padding-left: 20px; color: var(--ink-2); display: grid; gap: 4px; }
+
+/* ---- Download: format drop-down (vector: GeoJSON, Shapefile, CSV, KML/KMZ, GeoPackage; raster: GeoTIFF) */
+.format-picker { margin-bottom: 26px; max-width: 760px; }
+.format-picker h3 { margin: 0 0 4px; }
+.format-picker > p { margin: 0 0 12px; }
+.format-picker code { font-size: .8rem; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+.format-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.format-select { display: flex; flex-direction: column; gap: 4px; margin: 0; flex: 1 1 260px; max-width: 380px; font-weight: 600; font-size: .86rem; }
+.format-select select { font: inherit; font-weight: 400; font-size: .95rem; padding: 9px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--surface); color: var(--ink); }
+.format-select select:focus-visible { outline: 3px solid var(--rsa-blue); outline-offset: 1px; }
+.format-row .btn { white-space: nowrap; }
+.format-about { margin: 8px 0 10px; }
+.format-contents { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px 16px; font-size: .88rem; }
+.format-contents ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.format-contents li code { margin-right: 4px; }
+.format-picker .alert { margin-top: 12px; }
+
+/* ---- Visualize: map + Layers panel (like ArcGIS Pro's Contents pane) */
+.gis-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+.gis-panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px; max-height: min(560px, 70vh); min-height: 340px;
+  overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.gis-panel { min-height: 0; }
+.gis-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gis-panel-head b { display: inline-flex; align-items: center; gap: 6px; }
+.gis-panel-head b svg { color: var(--rsa-blue); }
+.gis-empty { margin: 6px 0; }
+.gis-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.gis-layers > li { border: 1px solid var(--line-soft); border-radius: 10px; padding: 8px; background: var(--surface); }
+.gis-layers > li.off .gis-name > span:first-child { color: var(--ink-3); }
+.gis-row { display: flex; align-items: center; gap: 6px; }
+.gis-row input[type="checkbox"] { flex: none; margin: 0; width: 16px; height: 16px; accent-color: var(--rsa-blue); }
+.gis-kind { color: var(--rsa-blue); flex: none; }
+.gis-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; flex: none; border: 1px solid rgba(0,0,0,.15); }
+.gis-name { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: none; border: 0;
+  padding: 2px 4px; font: inherit; color: inherit; cursor: pointer; border-radius: 6px; }
+.gis-name > span:first-child { font-weight: 600; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.gis-name:hover { background: var(--surface-2); }
+.gis-name:focus-visible, .gis-row .icon-btn:focus-visible { outline: 2px solid var(--rsa-blue); outline-offset: 1px; }
+.gis-row .icon-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 6px;
+  background: none; color: var(--ink-2); cursor: pointer; }
+.gis-row .icon-btn:hover { background: var(--surface-2); color: var(--rsa-blue); }
+.gis-settings { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 8px; }
+.gis-settings p { margin: 0; }
+.gis-field { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: .84rem; font-weight: 600; margin: 0; }
+.gis-field select { min-width: 0; width: 100%; font: inherit; font-weight: 400; font-size: .84rem; padding: 4px 6px; border: 1px solid var(--line);
+  border-radius: 7px; background: var(--surface); color: var(--ink); }
+.gis-field input[type="range"] { width: 100%; accent-color: var(--rsa-blue); }
+.gis-field input[type="color"] { width: 44px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.gis-legend { margin: 6px 0 0 24px; }
+.gis-ramp { display: block; height: 10px; border-radius: 4px; border: 1px solid var(--line); }
+.gis-ramp-labels { display: flex; justify-content: space-between; margin-top: 2px; }
+.gis-classes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 3px 8px; max-height: 140px; overflow: auto; }
+.gis-classes li { display: flex; align-items: center; gap: 5px; }
+.gis-chan { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.gis-chan.red { background: #e31a1c; } .gis-chan.green { background: #33a02c; } .gis-chan.blue { background: #1f78b4; }
+.map-popup-title { display: block; margin-bottom: 4px; color: #0F1E2E; }
+.map-popup-foot { margin-top: 6px; font-size: .75rem; color: #44566A; }
+.raster-pixels { image-rendering: pixelated; }
+@media (max-width: 860px) {
+  .gis-layout { grid-template-columns: minmax(0, 1fr); }
+  .gis-panel { max-height: none; min-height: 0; }
+}
+
+/* download progress: moving bar while the server prepares the file, then % */
+.dl-progress { margin: 12px 0 4px; max-width: 560px; }
+.dl-track { position: relative; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.dl-fill { height: 100%; width: 0; border-radius: 999px; background: var(--rsa-blue); transition: width .25s ease; }
+.dl-track.indeterminate .dl-fill { position: absolute; width: 35%; animation: dl-slide 1.3s ease-in-out infinite; }
+@keyframes dl-slide { 0% { left: -35%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .dl-track.indeterminate .dl-fill { animation: none; left: 0; width: 100%; opacity: .45; } }
+.dl-progress p { margin: 6px 0 0; }
+
+/* My data access: each dataset of an approved data request opens on its own page */
+.token-file-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.token-file-actions .btn { white-space: nowrap; }
+
+
+/* My data access: "Get data" window (the Download panel of the dataset page) */
+.getdata-modal { width: min(1040px, 100%); max-height: calc(100vh - 32px); }
+.getdata-modal .modal-body { overflow-y: auto; padding: 18px 26px 26px; }
+.gd-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 16px; }
+.gd-bar .token-box { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gd-links { display: flex; gap: 6px; }
+.getdata-modal .gd-bar .token-box { flex-wrap: nowrap; padding: 6px 8px 6px 12px; }
+.getdata-modal .gd-bar .token-box code { white-space: nowrap; }
+@media (max-width: 640px) { .getdata-modal .gd-bar .token-box { flex-wrap: wrap; } }
+
+/* Get the data: Preview is switched off for an image (it has no rows) */
+.subtabs button:disabled { opacity: .45; cursor: not-allowed; }

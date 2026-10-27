@@ -7,6 +7,7 @@
   /geohub/catalogue         full portal API (OM + ArcGIS)  geohub_test/catalogue_api.py
   /geohub/access            data-access requests/tokens    geohub_test/access_api.py
   /geohub/maps              map layers, no LLM             geohub_test/maps_api.py
+  /geohub/assistant         "Ask the data" (GPT + free)    assistant_api.py
 
 Settings come from ~/.geohub.env. Catalogue, access and maps need the
 X-GeoHub-Key header (or ?key=) except for a few public routes listed below.
@@ -18,6 +19,14 @@ import os
 import sys
 import traceback
 from urllib.parse import parse_qs
+
+# The server's console is ASCII-only: printing a name with an em dash or an accent ("—", "é")
+# raised UnicodeEncodeError and broke the request. Log in UTF-8, never fail on a character.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except Exception:                       # noqa: BLE001 - some hosts replace the streams
+        pass
 
 project_home = os.path.dirname(os.path.abspath(__file__))
 if project_home not in sys.path:
@@ -96,7 +105,14 @@ def _bridge(asgi_app, error, label, wait_time=300):
 
 # Routes anyone may call without the key (method, path or path-prefix ending in /)
 PUBLIC = {
-    "catalogue": [("GET", "/docs"), ("GET", "/openapi.json"), ("GET", "/portal-api/auth/health")],
+    "catalogue": [("GET", "/docs"), ("GET", "/openapi.json"), ("GET", "/portal-api/auth/health"),
+                  # signing in must work before anyone has a session
+                  ("POST", "/portal-api/auth/login"), ("POST", "/portal-api/auth/signup"),
+                  ("POST", "/portal-api/auth/set-password"), ("POST", "/portal-api/auth/forgot-password"),
+                  ("GET", "/portal-api/auth/reset-password"), ("POST", "/portal-api/auth/reset-password"),
+                  ("GET", "/portal-api/auth/session"), ("POST", "/portal-api/auth/logout"),
+                  # Sign in with GeoHub (auth_api decides: approved accounts only)
+                  ("GET", "/portal-api/auth/geohub/config"), ("POST", "/portal-api/auth/geohub")],
     "access": [("POST", "/access/request"), ("GET", "/data/"), ("GET", "/package/"), ("GET", "/health"),
                ("GET", "/docs"), ("GET", "/openapi.json")],
     "maps": [("GET", "/health"), ("GET", "/docs"), ("GET", "/openapi.json")],
@@ -116,7 +132,9 @@ def _guard(app, label):
                 return app(environ, start_response)
         given = environ.get("HTTP_X_GEOHUB_KEY") or \
             parse_qs(environ.get("QUERY_STRING", "")).get("key", [""])[0]
-        if given and hmac.compare_digest(given, GEOHUB_KEY):
+        # Either the shared key (scripts, tools) or a signed-in GeoHub session (the web app).
+        # The key lives only in ~/.geohub.env on this server; the browser never needs it.
+        if (given and hmac.compare_digest(given, GEOHUB_KEY)) or _signed_in(environ):
             # Key is right; now the signed-in person's role (auth_api.authorize).
             refused = _authorize(environ, label)
             if refused:
@@ -133,13 +151,24 @@ def _guard(app, label):
             ("Access-Control-Allow-Origin", environ.get("HTTP_ORIGIN") or "*"),
             ("Access-Control-Allow-Credentials", "true"),
             ("Access-Control-Allow-Headers", "*")])
-        return [b'{"detail":"Missing or wrong GeoHub key (X-GeoHub-Key header)."}']
+        return [b'{"detail":"Please sign in to GeoHub (no session, and no valid X-GeoHub-Key)."}']
     return wsgi
 
 
 _main, _main_err = _load("geohub_test.main")
 _cat, _cat_err = _load("catalogue_api")
 _auth, _auth_err = _load("auth_api")
+
+
+def _signed_in(environ):
+    """A valid GeoHub session (header, cookie or ?session= on download links)."""
+    mod = sys.modules.get("auth_api")
+    if mod is None or _auth_err:
+        return False
+    try:
+        return bool(mod.session_from_environ(environ))
+    except Exception:                                  # noqa: BLE001
+        return False
 
 
 def _authorize(environ, label):
@@ -153,6 +182,7 @@ def _authorize(environ, label):
 _acc, _acc_err = _load("access_api")
 _map, _map_err = _load("maps_api")
 _pub, _pub_err = _load("public_api")          # RSA public data portal (visitors)
+_ast, _ast_err = _load("assistant_api")       # "Ask the data" (GPT, free Llama/Qwen fallback)
 
 # Sign-in lives beside the catalogue under the same /portal-api prefix, so the
 # frontend's VITE_PORTAL_API base serves both: /portal-api/auth/* and
@@ -179,6 +209,8 @@ mounts = {
     "/geohub/maps": _guard(_bridge(_map, _map_err, "maps", wait_time=120), "maps"),
     # Public portal: no GeoHub key - visitors have their own accounts (public_api.py)
     "/geohub/public": _bridge(_pub, _pub_err, "public portal"),
+    # Public too (both portals call it); assistant_api limits questions per visitor per hour
+    "/geohub/assistant": _bridge(_ast, _ast_err, "assistant", wait_time=300),
 }
 
 # ---------------------------------------------------------------- routing

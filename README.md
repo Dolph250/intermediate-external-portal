@@ -8,14 +8,14 @@ admin or data steward approves the request in the internal GeoHub portal.
 ```
 rsa_public_portal/
 ├── web/                      React + Vite site (no page refreshes)
-│   ├── index.html  vite.config.js  package.json  .env.example
+│   ├── index.html  vite.config.ts  package.json  .env.example
 │   ├── public/               rsa-logo.png, rsa-favicon.png, slides/*.jpg  (you add these)
 │   ├── scripts/spa404.mjs    GitHub Pages deep-link fix
 │   └── src/
-│       ├── main.jsx  App.jsx            entry + routes
-│       ├── services/  api.js format.js  every call to the API is here
+│       ├── main.tsx  App.tsx            entry + routes
+│       ├── services/  api.ts format.ts  every call to the API is here
 │       ├── context/   Auth Theme Catalogue   signed-in user, dark mode, shared catalogue
-│       ├── data/      themes.js             theme colours, icons and photos
+│       ├── data/      themes.ts             theme colours, icons and photos
 │       ├── components/ Header Footer HeroSlider DatasetCard ThemeMenu AccountMenu
 │       │               ShareButtons CodeSnippets ChatWidget PasswordInput ...
 │       ├── pages/     Home Datasets DatasetDetail About SignIn SignUp Profile NotFound
@@ -34,6 +34,12 @@ rsa_public_portal/
 ├── DATABASE_SETUP.md         importing gisdb, creating the portal database
 └── README.md
 ```
+
+## State and API calls
+
+All global state (signed-in visitor, catalogue, theme) and every request to the servers go through
+a Redux Toolkit store in `web/src/store/`, which applies the same security checks to every call.
+See `web/src/store/README.md`.
 
 ## Pages
 
@@ -67,6 +73,8 @@ Header: search box, **Browse data ▾** (sort + theme filter), About, light/dark
    npm install
    npm run dev            # http://localhost:5180
    ```
+   The site is TypeScript: `npm run typecheck` checks it, and `npm run build` / `npm run deploy`
+   run that check first (types live in `web/src/store/types.ts`, see `web/src/store/README.md`).
 
 ## Publish
 

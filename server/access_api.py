@@ -20,6 +20,12 @@ Endpoints
     GET  /data/{fqn}?token=&page=&limit=       rows as JSON
     GET  /data/{fqn}/download.csv?token=       the whole table as CSV
     GET  /data/{fqn}/preview?token=            first 10 rows
+    GET  /data/{fqn}/download.geojson?token=   the whole layer as GeoJSON, with geometry (EPSG:4326)
+    GET  /data/{fqn}/download.zip?token=       data (built-in format) + metadata.json + README.md, zipped
+    GET  /data/{fqn}/formats?token=            formats offered for this dataset (vector / table / raster)
+    GET  /data/{fqn}/download/{fmt}?token=     the same ZIP with the data in the chosen format:
+                                               geojson shapefile csv kml gpkg (vector data),
+                                               geotiff (raster data), csv xlsx json (plain tables)
     GET  /package/{token}/{n}                  dataset n of an approved data request: Excel (tables)
                                                or zip with GeoJSON + Shapefile + metadata.json
     GET  /package/{token}                      all datasets of the request in one download
@@ -148,6 +154,49 @@ def where_text(fqn, schema, name):
             f"PG_HOST_/PG_PORT_/PG_USER_/PG_PASSWORD_<SERVICE> for this service.")
 
 
+_db_found = {}                               # fqn -> database that really holds the table
+
+
+def _find_database(pg, fqn):
+    """The catalogue names a database this PostgreSQL does not have (e.g. "gisdb" when the data
+    was loaded into "gisdb_2024"): look in every database of the server for schema.table."""
+    if fqn in _db_found:
+        return _db_found[fqn]
+    parts = (fqn or "").split(".")
+    schema, name = (parts[-2], parts[-1]) if len(parts) >= 4 else ("public", parts[-1] if parts else "")
+    names = []
+    for start in (PG["dbname"], "postgres"):
+        try:
+            conn = pgdb.connect(dict(pg, dbname=start), readonly=True, timeout=20)
+        except Exception:                                   # noqa: BLE001
+            continue
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname")
+            names = [r[0] for r in cur.fetchall()]
+        finally:
+            conn.close()
+        break
+    want = [PG["dbname"]] + sorted(names, key=lambda n: (not n.startswith(pg["dbname"]), n))
+    for db in dict.fromkeys(want):
+        try:
+            conn = pgdb.connect(dict(pg, dbname=db), readonly=True, timeout=20)
+        except Exception:                                   # noqa: BLE001
+            continue
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT to_regclass(%s)::text", (f'"{schema}"."{name}"',))
+            if cur.fetchone()[0]:
+                print(f"[data] database \"{pg['dbname']}\" (from the catalogue) does not exist here; "
+                      f"{schema}.{name} found in \"{db}\"", file=sys.stderr)
+                _db_found[fqn] = db
+                return db
+        finally:
+            conn.close()
+    _db_found[fqn] = None
+    return None
+
+
 def pg_connect(fqn=None):
     """A read-only connection to the database that holds `fqn`
     (psycopg2, or pg8000 where Windows blocks psycopg2's DLL; see pgdb.py).
@@ -156,11 +205,20 @@ def pg_connect(fqn=None):
     pg = pg_target(fqn)
     if not pg["password"]:
         raise HTTPException(500, "PG_PASSWORD is not set on this service.")
+    if fqn and _db_found.get(fqn):
+        pg = dict(pg, dbname=_db_found[fqn])
     try:
         return pgdb.connect(pg, readonly=True, timeout=20)
     except ImportError:
         raise HTTPException(500, "No PostgreSQL driver could be loaded. Run: pip install pg8000")
     except Exception as first:
+        if fqn and "does not exist" in str(first) and "database" in str(first):
+            db = _find_database(pg, fqn)
+            if db:
+                return pgdb.connect(dict(pg, dbname=db), readonly=True, timeout=20)
+            raise HTTPException(404, f"The database \"{pg['dbname']}\" named in the catalogue for {fqn} does not "
+                                     "exist on this PostgreSQL, and no other database has this table. Set "
+                                     "PG_DB_<SERVICE> in run_all.bat to the database that holds it.")
         tried, last = {(pg["host"], int(pg["port"]))}, first
         for host, port in ((PG["host"], PG["port"]), (PG["host"], pg["port"]), ("localhost", pg["port"])):
             if (host, int(port)) in tried:
@@ -220,13 +278,40 @@ def note_issue(rid, fqn, msg):
         print("[package] could not save the issue on the request:", e, file=sys.stderr)
 
 
-AGOL = os.environ.get("AGOL_URL", "https://disa.maps.arcgis.com")
-AGOL_USER = os.environ.get("AGOL_USER", "")
-AGOL_PASSWORD = os.environ.get("AGOL_PASSWORD", "")
+# ArcGIS organisations (DISA ArcGIS Online, RSA GeoHub ArcGIS Enterprise): arcgis_sources.py
+import arcgis_sources  # noqa: E402
+AGOL = arcgis_sources.DEFAULT.base
+AGOL_USER, AGOL_PASSWORD = arcgis_sources.DEFAULT.user, arcgis_sources.DEFAULT.password
+
+
+def _open_layer(table):
+    try:
+        return arcgis_sources.open_layer(table)
+    except arcgis_sources.SignInError as e:
+        raise HTTPException(503, str(e))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
 
 app = FastAPI(title="GeoHub Data Access", version="1.0.0",
               description="Request access to a catalogued dataset, and read it "
                           "with a token once a GeoHub member has approved you.")
+
+
+# An unexpected error (a bug, a layer that cannot be read) must still answer the portal in words.
+# Without this the server drops the connection without CORS headers and the browser can only say
+# "Failed to fetch". Registered before CORSMiddleware, so CORS wraps this answer too.
+@app.middleware("http")
+async def _explain_errors(request, call_next):
+    try:
+        return await call_next(request)
+    except Exception as e:                                  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": f"The data server could not prepare this ({type(e).__name__}: {e}). "
+                                       "The full error is in the 'data access 8030' window."}, status_code=500)
+
+
 app.add_middleware(CORSMiddleware,
                    allow_origins=[o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()],
                    allow_methods=["GET", "POST"], allow_headers=["*"])
@@ -413,6 +498,13 @@ def store_label():
     return f"PostgreSQL {cfg.get('host')}:{cfg.get('port')}/{cfg.get('dbname')} (table data_access_requests)"
 
 
+def token_covers(req, fqn):
+    """A data request (Request data) can cover several datasets; an API token covers one."""
+    allowed = req.get("datasets") or [req["dataset"]]
+    if fqn not in allowed:
+        raise HTTPException(403, f"That token is for {', '.join(allowed)}, not {fqn}.")
+
+
 def find_token(token):
     db = load()
     for r in db["requests"]:
@@ -435,7 +527,7 @@ def bump_stats(fqn, path, rows):
     s = stats.setdefault(fqn, {"calls": 0, "csv": 0, "rows": 0})
     s["calls"] += 1
     s["rows"] += int(rows or 0)
-    if path.endswith("download.csv") or path.startswith("/package"):
+    if path.endswith(("download.csv", "download.geojson", "download.zip")) or path.startswith("/package"):   # file downloads
         s["csv"] += 1
     s["lastAt"] = time.strftime("%Y-%m-%d %H:%M:%S")
     STATS.write_text(json.dumps(stats, indent=1), encoding="utf-8")
@@ -464,6 +556,85 @@ def log_use(db, request, path, rows):
 
 
 # ------------------------------------------------------------- catalogue
+# ------------------------------------------------------------------ sensitive columns
+# A column tagged PII.Sensitive (or any <classification>.Sensitive, or a tag listed in
+# PUBLIC_EXCLUDE_TAGS) never leaves this service: not in rows, CSV, GeoJSON, zip, data
+# packages, map pop-ups or the public portal's preview. GeoHub staff still see it in GeoHub.
+SENSITIVE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.Sensitive").split(",") if t.strip()}
+
+
+# Classification labels that keep a dataset - or a column - off the public portal, by the
+# tag's own name in any classification: PII.Sensitive, DataClassification.Confidential, ...
+HIDDEN_LABELS = {t.strip().lower() for t in os.environ.get(
+    "PUBLIC_HIDDEN_LABELS", "Sensitive,Classified,Confidential,Restricted,Internal").split(",") if t.strip()}
+
+
+def is_sensitive_tag(fqn):
+    return bool(fqn) and (fqn in SENSITIVE_TAGS or fqn.rsplit(".", 1)[-1].lower() in HIDDEN_LABELS)
+
+
+def hidden_label(tags):
+    """The first hiding label among tag FQNs or tag-label dicts (e.g. "Confidential"), else None."""
+    for t in tags or []:
+        fqn = t.get("tagFQN", "") if isinstance(t, dict) else str(t)
+        if is_sensitive_tag(fqn):
+            return fqn.rsplit(".", 1)[-1]
+    return None
+
+
+# "isReady" custom property: a dataset is published only when it is ready. Not filled in
+# counts as ready (the default is Yes); No / False / 0 keeps it off the public portal.
+READY_PROPERTY = os.environ.get("READY_PROPERTY", "isReady")
+NOT_READY = {"no", "false", "0", "n", "not ready", "notready", "draft"}
+
+
+def is_ready(ext):
+    v = (ext or {}).get(READY_PROPERTY)
+    if isinstance(v, list):
+        v = v[0] if v else None
+    if v is None or v == "":
+        return True
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() not in NOT_READY
+
+
+def is_sensitive_table(table):
+    """The whole dataset carries a hiding label (Sensitive, Classified, Confidential, Restricted)."""
+    return any(is_sensitive_tag(g.get("tagFQN", "")) for g in (table or {}).get("tags") or [])
+
+
+def publicly_hidden(table):
+    """Why a dataset must never appear on the public portal, or None when it may."""
+    label = hidden_label((table or {}).get("tags"))
+    if label:
+        return label
+    if not is_ready((table or {}).get("extension")):
+        return "not ready"
+    return None
+
+
+def hidden_columns(table):
+    """Names of the table's columns tagged Sensitive."""
+    return {c["name"] for c in (table or {}).get("columns") or []
+            if any(is_sensitive_tag(t.get("tagFQN", "")) for t in c.get("tags") or [])}
+
+
+def without_hidden(table):
+    """The table entity without its Sensitive columns (for metadata files and READMEs)."""
+    hide = hidden_columns(table)
+    if not hide:
+        return table
+    return dict(table, columns=[c for c in table.get("columns") or [] if c["name"] not in hide])
+
+
+def drop_columns(cols, rows, hide):
+    if not hide:
+        return cols, rows
+    keep = [i for i, c in enumerate(cols) if c not in hide]
+    return [cols[i] for i in keep], [[r[i] for i in keep] for r in rows]
+
+
 def om_table(fqn):
     r = requests.get(f"{OM}/tables/name/{fqn}", timeout=30,
                      headers={"Authorization": f"Bearer {OM_TOKEN}"},
@@ -530,6 +701,17 @@ def list_requests(status: str = None):
     return {"requests": rows, "pending": sum(1 for r in db["requests"] if r["status"] == "pending")}
 
 
+def data_kinds(fqns):
+    """{fqn: "raster" | "other"}: the emails show image (GeoTIFF) links for an image."""
+    out = {}
+    for f in fqns:
+        try:
+            out[f] = "raster" if dataset_package.is_raster(om_table(f)) else "other"
+        except Exception:                        # OM down: the email just shows the usual links
+            out[f] = "other"
+    return out
+
+
 @app.post("/access/requests/{rid}/approve")
 def approve(rid: str, body: dict = Body(default={})):
     db = load()
@@ -564,6 +746,7 @@ def approve(rid: str, body: dict = Body(default={})):
             if r.get("kind") == "package":
                 days = PACKAGE_DAYS                      # data requests always last 30 days
             r["expires"] = time.time() + days * 86400 if days else None
+            r["dataKinds"] = data_kinds(r.get("datasets") or ([r["dataset"]] if r.get("dataset") else []))
             save(db)
             mailed = mailer.package_approved(r, days) if r.get("kind") == "package" else mailer.approved(r, days)
             return {"token": r["token"], "emailed": mailed, "expires_in_days": days, "email": r["email"],
@@ -674,36 +857,150 @@ def read_postgis(table_name, limit, offset, schema="public", fqn=None):
     return cols, rows, total
 
 
-def read_agol(item_id, limit, offset):
-    token = os.environ.get("AGOL_TOKEN")
-    if not token:
-        if not (AGOL_USER and AGOL_PASSWORD):
-            raise HTTPException(500, "ArcGIS credentials are not set on this service.")
-        token = requests.post(f"{AGOL}/sharing/rest/generateToken", timeout=30, data={
-            "username": AGOL_USER, "password": AGOL_PASSWORD, "referer": AGOL,
-            "expiration": 60, "f": "json"}).json().get("token")
-    meta = requests.get(f"{AGOL}/sharing/rest/content/items/{item_id}", timeout=30,
-                        params={"f": "json", "token": token}).json()
-    url = meta.get("url")
-    if not url:
-        raise HTTPException(404, "That ArcGIS item has no service URL.")
-    q = requests.get(f"{url}/0/query", timeout=60, params={
+def read_agol(table, limit, offset):
+    """Rows of the table's own ArcGIS layer (attributes only), read with the server's account
+    for that organisation. The browser never sees the token."""
+    src, token, url = _open_layer(table)
+    h = arcgis_sources.headers(src)
+    q = requests.get(f"{url}/query", timeout=60, headers=h, params={
         "where": "1=1", "outFields": "*", "returnGeometry": "false",
         "resultOffset": offset, "resultRecordCount": limit,
         "f": "json", "token": token}).json()
+    if q.get("error"):
+        raise HTTPException(502, f"{src.label}: {q['error'].get('message')}")
     feats = q.get("features", [])
     cols = [f["name"] for f in (q.get("fields") or [])]
     rows = [[f["attributes"].get(c) for c in cols] for f in feats]
-    count = requests.get(f"{url}/0/query", timeout=30, params={
+    count = requests.get(f"{url}/query", timeout=30, headers=h, params={
         "where": "1=1", "returnCountOnly": "true", "f": "json", "token": token}).json()
     return cols, rows, count.get("count", len(rows))
 
 
-def fetch(fqn, limit, offset):
-    table = om_table(fqn)
+# ---------------------------------------------------------- geometry (map + GeoJSON)
+# The rows above leave geometry out. These helpers return features WITH geometry, in
+# EPSG:4326, for the public portal's map ("Visualize") and the GeoJSON download.
+GEOM_NAMES = {"geom", "geometry", "the_geom", "shape", "wkb_geometry", "geog"}
+_geo_cache = {}
+
+
+def _round(coords, nd):
+    if coords and isinstance(coords[0], (int, float)):
+        return [round(c, nd) for c in coords]
+    return [_round(c, nd) for c in coords]
+
+
+def _shape_features(feats, round_to=None, fields=None):
+    out = []
+    for f in feats:
+        g = f.get("geometry")
+        if not g:
+            continue
+        if round_to is not None and g.get("coordinates") is not None:
+            g = {"type": g["type"], "coordinates": _round(g["coordinates"], round_to)}
+        props = f.get("properties") or {}
+        if fields is not None:
+            props = {k: props.get(k) for k in fields}
+        out.append({"type": "Feature", "geometry": g, "properties": props})
+    return out
+
+
+def _exported_features(table_name):
+    path = _export_dir() / f"{table_name}.geojson.gz"
+    if not path.exists():
+        return None
+    mtime = path.stat().st_mtime
+    hit = _geo_cache.get(table_name)
+    if not hit or hit[0] != mtime:
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            feats = json.load(fh).get("features", [])
+        if len(_geo_cache) >= 4:
+            _geo_cache.pop(next(iter(_geo_cache)))
+        hit = _geo_cache[table_name] = (mtime, feats)
+    return hit[1]
+
+
+def _postgis_features(table_name, limit, fqn=None):
+    # the table's own database and schema (service.database.schema.table), like the rows and
+    # the internal map; before, the default database (PG_DB) was always used
+    conn = pg_connect(fqn)       # read-only; psycopg2 or pg8000 (pgdb.py)
+    schema = schema_of(fqn) if fqn else "public"
+    cur = conn.cursor()
+    try:
+        cur.execute("SET statement_timeout = 30000")
+        cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
+                       WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position""",
+                    (schema, table_name))
+        cols = cur.fetchall()
+        geo = next((c for c, t in cols if t in ("geometry", "geography")), None)
+        if not geo:
+            raise HTTPException(404, f"{table_name} has no geometry column to map.")
+        attrs = [c for c, t in cols if t not in ("geometry", "geography")]
+        g = f'"{geo}"::geometry'
+        quoted = ", ".join(f'"{c}"' for c in attrs)
+        cur.execute(
+            f"SELECT ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
+            f"ELSE ST_Transform({g}, 4326) END, 6){', ' + quoted if quoted else ''} "
+            f'FROM "{schema}"."{table_name}" WHERE "{geo}" IS NOT NULL LIMIT %s', (limit,))
+        feats = [{"type": "Feature", "geometry": json.loads(r[0]) if r[0] else None,
+                  "properties": dict(zip(attrs, r[1:]))} for r in cur.fetchall()]
+        cur.execute(f'SELECT count(*) FROM "{schema}"."{table_name}" WHERE "{geo}" IS NOT NULL')
+        total = cur.fetchone()[0]
+    finally:
+        cur.close()
+        conn.close()
+    return feats, total
+
+
+def _agol_features(table, limit):
+    src, token, url = _open_layer(table)
+    h = arcgis_sources.headers(src)
+    gj = requests.get(f"{url}/query", timeout=60, headers=h, params={
+        "where": "1=1", "outFields": "*", "returnGeometry": "true", "outSR": 4326,
+        "resultRecordCount": limit, "f": "geojson", "token": token}).json()
+    if gj.get("error"):
+        raise HTTPException(502, f"{src.label}: {gj['error'].get('message')}")
+    count = requests.get(f"{url}/query", timeout=30, headers=h, params={
+        "where": "1=1", "returnCountOnly": "true", "f": "json", "token": token}).json()
+    return gj.get("features", []), count.get("count", len(gj.get("features", [])))
+
+
+def read_geojson(table, limit, round_to=None, fields=None):
+    """Features with geometry for one catalogued table: (features, total).
+
+    Order of sources: ArcGIS item (extension.agolItemId), then the exported layer file
+    (MAP_DATA_DIR/<table>.geojson.gz, the same files as the internal map), then PostGIS.
+    """
     item = (table.get("extension") or {}).get("agolItemId")
     if item:
-        return read_agol(item, limit, offset)
+        feats, total = _agol_features(table, limit)
+    else:
+        exported = _exported_features(table["name"])
+        if exported is not None:
+            feats, total = exported[:limit], len(exported)
+        elif os.environ.get("PG_ENABLED", "1") != "0" and PG["password"]:
+            feats, total = _postgis_features(table["name"], limit, table.get("fullyQualifiedName"))
+        else:
+            raise HTTPException(503, f"The map layer of {table['name']} is not available on this server yet. "
+                                     "Ask a GeoHub admin to export it (export_layers.py).")
+    hide = hidden_columns(table)
+    if hide:
+        fields = [f for f in (fields if fields is not None else
+                              {k for f in feats[:500] for k in (f.get("properties") or {})}) if f not in hide]
+    return _shape_features(feats, round_to, fields), total
+
+
+def fetch(fqn, limit, offset):
+    """Rows of a catalogued table, without its Sensitive columns: (columns, rows, total)."""
+    table = om_table(fqn)
+    cols, rows, total = _fetch_raw(table, fqn, limit, offset)
+    cols, rows = drop_columns(cols, rows, hidden_columns(table))
+    return cols, rows, total
+
+
+def _fetch_raw(table, fqn, limit, offset):
+    item = (table.get("extension") or {}).get("agolItemId")
+    if item:
+        return read_agol(table, limit, offset)
     full = table.get("fullyQualifiedName") or fqn
     if not is_postgres(full):
         print(f"[data] {where_text(full, schema_of(full), table['name'])}", file=sys.stderr)
@@ -719,6 +1016,9 @@ def data(fqn: str, token: str = Query(...), page: int = 1, limit: int = 100):
         raise HTTPException(403, f"That token is for {', '.join(allowed)}, not {fqn}.")
     limit = max(1, min(limit, 1000))
     offset = (max(page, 1) - 1) * limit
+    if dataset_package.is_raster(om_table(fqn)):
+        raise HTTPException(409, "This dataset is an image (raster): it has no rows. "
+                                 f"Download it as GeoTIFF: /data/{fqn}/download/geotiff?token=...")
     cols, rows, total = fetch(fqn, limit, offset)
     log_use(db, req, f"/data/{fqn}", len(rows))
     return {"data": [dict(zip(cols, r)) for r in rows],
@@ -749,6 +1049,121 @@ def download(fqn: str, token: str = Query(...)):
     return StreamingResponse(
         iter([buf.getvalue()]), media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
+
+
+@app.get("/data/{fqn}/download.geojson")
+def download_geojson(fqn: str, token: str = Query(...)):
+    """The layer with its geometry, for GIS software (QGIS, ArcGIS Pro, geopandas)."""
+    db, req = find_token(token)
+    token_covers(req, fqn)
+    feats, total = read_geojson(om_table(fqn), MAX_ROWS)
+    log_use(db, req, f"/data/{fqn}/download.geojson", len(feats))
+    body = json.dumps({"type": "FeatureCollection", "features": feats}, default=str)
+    name = fqn.split(".")[-1]
+    return Response(body, media_type="application/geo+json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}.geojson"'})
+
+
+# ------------------------------------------------- dataset + metadata as one ZIP
+# The "Download" button on the public portal. The ZIP holds (see dataset_package.py):
+#     <name>.<geojson|csv>   the data in its own (built-in) format
+#     <name>_metadata.json   catalogue metadata, machine-readable
+#     README.md              a description of the dataset, its columns and how to open it
+import dataset_package
+
+builtin_format = dataset_package.builtin_format
+
+
+@app.get("/data/{fqn}/download.zip")
+def download_zip(fqn: str, token: str = Query(...)):
+    """The dataset in its built-in format, its metadata (JSON) and a README.md, zipped."""
+    db, req = find_token(token)
+    token_covers(req, fqn)
+    table = om_table(fqn)
+    fmt, note = builtin_format(table), None
+    if fmt == "geojson":
+        try:
+            feats, total = read_geojson(table, MAX_ROWS)
+            body, file_name, records = dataset_package.build_zip(
+                without_hidden(table), "geojson", features=feats, total=total, req=req, max_rows=MAX_ROWS)
+        except HTTPException as e:
+            if e.status_code not in (404, 503):
+                raise
+            # the geometry layer is not on this server yet: still give the attribute table
+            fmt, note = "csv", f"Geometry was not available on the server ({e.detail}), so the table is CSV."
+    if fmt == "csv":
+        cols, rows, total = fetch(fqn, MAX_ROWS, 0)
+        body, file_name, records = dataset_package.build_zip(
+            without_hidden(table), "csv", cols=cols, rows=rows, total=total, req=req, note=note, max_rows=MAX_ROWS)
+    log_use(db, req, f"/data/{fqn}/download.zip", records)
+    return Response(body, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
+
+
+# ------------------------------------------------- dataset in a format the visitor chooses
+# The format drop-down on the portal's Download sub-tab. Same ZIP layout as above, with vector
+# data as GeoJSON, Shapefile, CSV, KML/KMZ or GeoPackage, and raster data as GeoTIFF.
+@app.get("/data/{fqn}/formats")
+def download_formats(fqn: str, token: str = Query(...)):
+    """The formats this dataset can be downloaded in (depends on vector / table / raster)."""
+    _, req = find_token(token)
+    token_covers(req, fqn)
+    table = om_table(fqn)
+    return {"kind": dataset_package.dataset_kind(table), "native": dataset_package.native_format(table),
+            "formats": dataset_package.format_menu(table)}
+
+
+@app.get("/data/{fqn}/download/{fmt}")
+def download_as(fqn: str, fmt: str, token: str = Query(...)):
+    """<name>_<fmt>.zip: the data in format fmt + <name>_metadata.json + README.md."""
+    db, req = find_token(token)
+    token_covers(req, fqn)
+    fmt = fmt.lower().removesuffix(".zip")
+    table = om_table(fqn)
+    menu = {f["id"]: f for f in dataset_package.format_menu(table)}
+    if fmt not in menu:
+        raise HTTPException(400, f"Download not possible: {fmt} is not a format this portal delivers. "
+                                 f"Choose one of: {', '.join(f['label'] for f in menu.values() if f['available'])}.")
+    if not menu[fmt]["available"]:
+        raise HTTPException(409, f"Download not possible (format conflict): {menu[fmt]['reason']} Available: "
+                                 f"{', '.join(f['label'] for f in menu.values() if f['available'])}.")
+    kind = dataset_package.dataset_kind(table)
+    public = without_hidden(table)
+    try:
+        if kind == "raster":
+            import data_package
+            try:
+                data = data_package.read_dataset(table)
+            except data_package.PackageError as e:
+                raise HTTPException(503, f"The image could not be read: {e}")
+            if not data.get("raster"):
+                raise HTTPException(503, "This dataset is tagged as an image, but no raster was found on the server.")
+            body, file_name, records = dataset_package.build_export(public, "geotiff", raster=data["raster"], req=req,
+                                                                    note=data["raster"].get("note"))
+        elif kind == "vector":
+            try:
+                feats, total = read_geojson(table, MAX_ROWS)
+            except HTTPException as e:
+                if e.status_code not in (404, 503) or fmt not in ("csv", "xlsx", "json"):
+                    # 503, not 404: a plain 404 tells the portal this route does not exist
+                    raise HTTPException(503 if e.status_code == 404 else e.status_code,
+                                        f"{e.detail} Try CSV for the attribute table.")
+                cols, rows, total = fetch(fqn, MAX_ROWS, 0)       # attributes only
+                body, file_name, records = dataset_package.build_export(
+                    public, fmt, cols=cols, rows=rows, total=total, req=req, max_rows=MAX_ROWS,
+                    note=f"Geometry was not available on the server ({e.detail}), so only the attributes are included.")
+            else:
+                body, file_name, records = dataset_package.build_export(
+                    public, fmt, features=feats, total=total, req=req, max_rows=MAX_ROWS)
+        else:
+            cols, rows, total = fetch(fqn, MAX_ROWS, 0)
+            body, file_name, records = dataset_package.build_export(
+                public, fmt, cols=cols, rows=rows, total=total, req=req, max_rows=MAX_ROWS)
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(422, str(e))
+    log_use(db, req, f"/data/{fqn}/download.zip", records)
+    return Response(body, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
 
 
 def _page(title, text, status):
@@ -964,6 +1379,8 @@ def resend(rid: str):
     for r in load()["requests"]:
         if r["id"] == rid:
             if r["status"] == "approved" and r.get("token"):
+                if not r.get("dataKinds"):          # requests approved before images had their own links
+                    r = dict(r, dataKinds=data_kinds(r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])))
                 if r.get("kind") == "package":
                     return {"emailed": mailer.package_approved(r, None)}
                 return {"emailed": mailer.approved(r, None)}
