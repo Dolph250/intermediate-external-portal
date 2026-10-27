@@ -6,7 +6,6 @@ import {
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './askdata.css'
-import { cleanGeojson } from './cleanGeojson'
 
 // "Ask the data" chat, shared by the GeoHub portal and the public data portal.
 // The server (assistant_api.py) writes read-only SQL over the catalogued tables with GPT,
@@ -147,7 +146,7 @@ function MiniMap({ geojson, big }: { geojson?: any; big?: any; children?: any })
     const map = L.map(box.current, { zoomControl: true, attributionControl: true })
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
       { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map)
-    const layer = L.geoJSON(cleanGeojson(geojson) as any, {
+    const layer = L.geoJSON(geojson, {
       style: { color: '#009DD7', weight: 2.5, fillOpacity: .25 },
       pointToLayer: (_, ll) => L.circleMarker(ll, { radius: 5, color: '#fff', weight: 1.5, fillColor: '#009DD7', fillOpacity: .9 }),
       onEachFeature: (f, l) => {

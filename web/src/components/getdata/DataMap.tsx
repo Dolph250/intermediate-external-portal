@@ -6,7 +6,6 @@ import { getMapLayer, getSample, rasterUrl } from '../../services/api'
 import { secureFetch } from '../../store/baseQuery'
 import { datasetKind } from './zipDownload'
 import type { RasterSource, RasterStyle, Rendered } from './gis'
-import { cleanGeojson } from '../cleanGeojson'
 
 // The "Visualize" sub-tab: a small GIS viewer, organised like ArcGIS Pro's map + Contents pane.
 //   - vector datasets: their features (or points from latitude/longitude columns of the sample)
@@ -198,7 +197,7 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     if (!m) return
     removeLayer(id)
     const point = { radius: 5, color: '#ffffff', weight: 1.2, fillColor: color, fillOpacity: 0.95, bubblingMouseEvents: false }
-    const lyr = L.geoJSON(cleanGeojson(fc) as any, {
+    const lyr = L.geoJSON(fc, {
       bubblingMouseEvents: false,
       style: () => ({ color: '#FFC20E', weight: 2, fillColor: color, fillOpacity: 0.35 }),
       pointToLayer: (_, latlng) => L.circleMarker(latlng, point),

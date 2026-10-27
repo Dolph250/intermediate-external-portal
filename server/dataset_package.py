@@ -46,19 +46,52 @@ INTERNAL = {p.strip() for p in os.environ.get(
 
 # Custom properties that describe people or internal workflow: never in a download.
 PRIVATE = {"agolItemId", "agolUrl", "agolOwner", "geohubCataloguedBy", "geohubUpdatedBy", "isReady",
-           "portalStatus", "coverImage"}
-_PRIVATE_RX = re.compile(r"email|phone|contact|token|password|secret|user|cataloguedby|updatedby|owner", re.I)
+           "portalStatus", "coverImage",
+           # internal ArcGIS plumbing: how the layer is shared / drawn inside RSA, not facts about the data
+           "agolSharing", "agolLayerId", "agolKind", "agolVisibleScale"}
+_PRIVATE_RX = re.compile(r"email|phone|contact|token|password|secret|user|cataloguedby|updatedby|owner"
+                         r"|internal|credential|apikey|api_key|comment|reviewer|steward|confirm", re.I)
+# (qualityNotes, methodology, lineage ... are framework metadata and stay public)
+# inside a value: e-mail addresses and links to RSA's internal systems are removed
+_EMAIL_RX = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+_INTERNAL_URL_RX = re.compile(r"https?://(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|gh\.space\.gov\.rw)[^\s<>]*", re.I)
 
 
-def public_properties(ext):
-    """Custom properties safe to hand out: no person names / accounts / internal flags; lists flattened."""
+def _scrub(v):
+    v = _INTERNAL_URL_RX.sub("", _EMAIL_RX.sub("", str(v)))
+    return re.sub(r"[ \t]{2,}", " ", v).strip(" ,;")
+
+
+# Table-level custom properties that may be published (allow-list; the same list as
+# web/scripts/export-metadata.mjs). Url, Item ID, Layer ID, Kind, Owner, Sharing, GH Catalogued /
+# Updated By, Is Ready, Visible Scale and any property not listed here stay internal.
+PUBLIC_TABLE_PROPERTIES = {
+    "dataProvider", "featureType", "productType", "agolSummary", "datasetVersion", "fileFormat",
+    "updateFrequency", "agolTags", "agolTermsOfUse", "license", "licence", "agolCredits",
+    "adminLevel", "region", "agolExtent", "boundingBox", "temporalStart", "temporalEnd",
+    "agolGeometryType", "geometryType", "agolSpatialReference", "crs", "agolSpatialResolution",
+    "spatialResolution", "agolScale", "agolRecordCount", "methodology", "lineage",
+    "dataqualityNotes", "dataQualityNotes", "qualityNotes", "agolMetadataStandard", "agolCreated", "agolModified",
+} | {p.strip() for p in os.environ.get("PUBLIC_EXTRA_PROPERTIES", "").split(",") if p.strip()}
+
+
+def public_properties(ext, allow_list=True):
+    """Custom properties safe to hand out. allow_list (tables): only PUBLIC_TABLE_PROPERTIES;
+    otherwise (columns): everything except people, accounts and internal flags. Lists flattened."""
     out = {}
     for k, v in (ext or {}).items():
+        if allow_list and k not in PUBLIC_TABLE_PROPERTIES:
+            continue
         if k in INTERNAL or k in PRIVATE or _PRIVATE_RX.search(k):
             continue
         if isinstance(v, list):
             v = ", ".join(str(x) for x in v)
-        if v not in (None, ""):
+        if isinstance(v, dict):                       # entity references etc.: show their name only
+            v = v.get("displayName") or v.get("name") or ""
+        if v in (None, ""):
+            continue
+        v = _scrub(v)
+        if v:
             out[k] = v
     return out
 

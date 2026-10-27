@@ -4,7 +4,7 @@ import DatasetCard from './DatasetCard'
 import MapModal from './MapModalLazy'
 import Icon from './Icon'
 import { useCatalogue } from '../context/CatalogueContext'
-import { THEMES, themeKey, themeOf } from '../data/themes'
+import { THEMES, themeOf } from '../data/themes'
 import { Skel, SkelCards } from './Skeleton'
 
 const SORTS = { newest: 'Newest first', popular: 'Most viewed', downloads: 'Most downloaded', name: 'Name A–Z' }
@@ -20,8 +20,7 @@ export default function DatasetBrowser({ pageSize = 0 }: { pageSize?: any; child
   const [loadingMore, setLoadingMore] = useState(false)
   const timer = useRef(null)
   const q = params.get('q') || ''
-  const rawTheme = params.get('theme') || ''
-  const theme = rawTheme ? themeKey(rawTheme) : ''
+  const theme = params.get('theme') || ''
   const sort = params.get('sort') || 'newest'
   const source = params.get('source') || ''
 
@@ -70,17 +69,10 @@ export default function DatasetBrowser({ pageSize = 0 }: { pageSize?: any; child
         <div className="filter-box">
           <h3>Theme</h3>
           <button className={!theme ? 'active' : ''} onClick={() => set('theme', '')}>All themes <em>{datasets.length}</em></button>
-          {/* Every theme is listed, so the new ones show even before a dataset of theme is published;
-              a theme with no published dataset is greyed out. Themes not in THEMES follow, by name. */}
-          {[...Object.keys(THEMES).filter(k => k !== 'Other' || themeCounts[k]),
-            ...Object.keys(themeCounts).filter(k => !THEMES[k]).sort()].map(k => {
-            const t = themeOf(k), n = themeCounts[k] || 0
-            return (
-              <button key={k} className={(theme === k ? 'active' : '') + (n ? '' : ' empty')} disabled={!n && theme !== k}
-                      title={n ? undefined : 'No published dataset in this theme yet'} onClick={() => set('theme', k)}>
-                <i style={{ background: t.color }} />{t.label}<em>{n}</em></button>
-            )
-          })}
+          {Object.entries(THEMES).filter(([k]) => themeCounts[k]).map(([k, t]) => (
+            <button key={k} className={theme === k ? 'active' : ''} onClick={() => set('theme', k)}>
+              <i style={{ background: t.color }} />{t.label}<em>{themeCounts[k]}</em></button>
+          ))}
         </div>
         {sources.length > 1 && (
           <div className="filter-box">

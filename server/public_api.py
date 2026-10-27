@@ -30,8 +30,12 @@ data steward approves the request in the internal GeoHub portal.
 Settings (environment, or ~/.geohub.env on the server):
     PUBLIC_DB_URL         postgresql DSN, e.g. "dbname=rsa_public_portal user=postgres password=... host=localhost"
     OM_URL, OM_TOKEN      Collate (read-only use here)
-    PUBLIC_SCHEMAS        comma list of schemas to publish (default: rsa_gisdb.gisdb.public; * = all).
-                          GeoHub: add RSA_GeoHub_Enterprise.geohub.layers
+    PUBLIC_REQUIRE_APPROVAL  1 (default): a dataset appears ONLY when it is classified Public in the
+                          internal catalogue (a tag named in PUBLIC_APPROVED_LABELS, e.g.
+                          Data Classification.Public), isReady is not No and it has no hiding tag.
+                          0 = the old rule: everything not hidden is published.
+    PUBLIC_SCHEMAS        comma list of schemas to read (default: * = every source in the catalogue).
+                          With PUBLIC_REQUIRE_APPROVAL the classification decides, so * is safe.
     PUBLIC_REQUIRE_ARCGIS_PUBLIC  ArcGIS organisations whose layers must also be shared with Everyone
                           in ArcGIS to appear (default geohub; empty = no such rule), unless the
                           dataset is classified Public in the catalogue
@@ -101,10 +105,23 @@ except ImportError:
 
 OM = os.environ.get("OM_URL", "http://localhost:8585/api/v1").rstrip("/")
 OM_TOKEN = os.environ.get("OM_TOKEN", "")
-# Schemas to publish (service.database.schema, comma separated). Empty or "*" = every
-# table of every service in OpenMetadata.
+# Schemas to read (service.database.schema, comma separated). Empty or "*" = every table of
+# every service in OpenMetadata - the default, because only datasets classified Public internally
+# are published (PUBLIC_REQUIRE_APPROVAL), so a dataset made Public in any source appears.
 PUBLIC_SCHEMAS = [s.strip() for s in os.environ.get(
-    "PUBLIC_SCHEMAS", "rsa_gisdb.gisdb.public").split(",") if s.strip() and s.strip() != "*"]
+    "PUBLIC_SCHEMAS", "*").split(",") if s.strip() and s.strip() != "*"]
+# Only datasets a steward classified Public in the internal catalogue are published.
+REQUIRE_APPROVAL = os.environ.get("PUBLIC_REQUIRE_APPROVAL", "1").strip().lower() not in ("0", "false", "no", "")
+# The internal GeoHub catalogue (catalogue_api.py) already works out, for every dataset, what the public
+# portal may do with it ("public" in its /explore list: "Published" or "Hidden: <why>"). This portal
+# reads that list, server to server, so both always agree - nothing changes in the internal platform.
+#   INTERNAL_CATALOGUE_URL  e.g. https://parking.wheelsgaming.com/geohub/catalogue/portal-api
+#                           (locally http://localhost:8010/api); empty = use only this portal's own rules
+#   GEOHUB_SERVICE_KEY      the same value as on the internal server (it lets this server read the
+#                           catalogue without a staff sign-in). Never put it in the web app.
+INTERNAL_CATALOGUE_URL = os.environ.get("INTERNAL_CATALOGUE_URL", "").rstrip("/")
+GEOHUB_SERVICE_KEY = os.environ.get("GEOHUB_SERVICE_KEY", "")
+INTERNAL_CACHE_SECONDS = int(os.environ.get("INTERNAL_CACHE_SECONDS", "30"))
 EXCLUDE_TAGS = {t.strip() for t in os.environ.get("PUBLIC_EXCLUDE_TAGS", "PII.Sensitive").split(",") if t.strip()}
 DB_URL = os.environ.get("PUBLIC_DB_URL", "dbname=rsa_public_portal user=postgres host=localhost")
 DATA = Path(os.path.expanduser(os.environ.get("GEOHUB_DATA", "~/geohub_data")))
@@ -460,6 +477,285 @@ def _theme(tags):
     return "Other"
 
 
+# Custom properties shown on the Metadata tab: (key, friendly label, group), in display order.
+# Anything not listed is still shown (in "Other") with a label made from its name, unless it is
+# private: dataset_package.public_properties drops people, accounts, contacts and internal fields.
+# The framework names follow the GeoHub Minimum Metadata Profile (core 1-15, geospatial 16-19).
+PUBLIC_META_LABELS = [
+    ("dataProvider", "Data provider", "General"), ("featureType", "Feature type", "General"),
+    ("productType", "Product type", "General"), ("agolSummary", "Summary", "General"),
+    ("datasetVersion", "Version", "General"), ("fileFormat", "Data format", "General"),
+    ("updateFrequency", "Update frequency", "General"), ("agolTags", "Keywords", "General"),
+    ("agolTermsOfUse", "Terms of use", "Use & licence"), ("license", "Licence", "Use & licence"),
+    ("licence", "Licence", "Use & licence"), ("agolCredits", "Credits", "Use & licence"),
+    ("adminLevel", "Administrative level", "Coverage"), ("region", "Region", "Coverage"),
+    ("agolExtent", "Bounding box (W, S, E, N)", "Coverage"), ("boundingBox", "Bounding box (W, S, E, N)", "Coverage"),
+    ("temporalStart", "Time period start", "Coverage"), ("temporalEnd", "Time period end", "Coverage"),
+    ("agolGeometryType", "Geometry type", "Spatial"), ("geometryType", "Geometry type", "Spatial"),
+    ("agolSpatialReference", "Coordinate reference system", "Spatial"), ("crs", "Coordinate reference system", "Spatial"),
+    ("agolSpatialResolution", "Spatial resolution", "Spatial"), ("spatialResolution", "Spatial resolution", "Spatial"),
+    ("agolScale", "Scale", "Spatial"), ("agolRecordCount", "Number of features", "Spatial"),
+    ("methodology", "Methodology", "Quality & lineage"), ("lineage", "Lineage", "Quality & lineage"),
+    ("dataqualityNotes", "Data quality notes", "Quality & lineage"), ("dataQualityNotes", "Data quality notes", "Quality & lineage"),
+    ("qualityNotes", "Data quality notes", "Quality & lineage"),
+    ("agolMetadataStandard", "Metadata standard", "Quality & lineage"),
+    ("agolCreated", "Created", "Quality & lineage"), ("agolModified", "Last modified", "Quality & lineage"),
+]
+META_GROUPS = ["General", "Use & licence", "Coverage", "Spatial", "Quality & lineage", "Other"]
+_META_LABEL = {k: (label, group) for k, label, group in PUBLIC_META_LABELS}
+_META_ORDER = {k: i for i, (k, _, _) in enumerate(PUBLIC_META_LABELS)}
+_DUPLICATES = [("dataProvider", "provider"), ("license", "licence"), ("geometryType", "agolGeometryType"),
+               ("crs", "agolSpatialReference"), ("boundingBox", "agolExtent"), ("dataqualityNotes", "qualityNotes"),
+               ("dataqualityNotes", "dataQualityNotes"), ("spatialResolution", "agolSpatialResolution")]
+# working notes for the cataloguers ("[confirm]", "[confirm with WASAC]") are not for the public
+_CONFIRM_RX = re.compile(r"\s*\[(confirm|to confirm|tbc|todo)[^\]]*\]", re.I)
+
+
+# The custom property definitions in Collate (Settings > Custom Properties > Table / Column):
+# their display name and description, so the public portal labels each property exactly as the
+# internal catalogue does. Read once every 10 minutes; without them the labels above are used.
+_DEFS = {"at": 0, "table": {}, "tableColumn": {}}
+_DEFS_LOCK = threading.Lock()
+
+
+def _prop_defs(entity="table"):
+    with _DEFS_LOCK:
+        if time.time() - _DEFS["at"] < 600:
+            return _DEFS[entity]
+    out = {}
+    for name in ("table", "tableColumn"):
+        try:
+            props = _om(f"metadata/types/name/{name}", {"fields": "customProperties"}).get("customProperties") or []
+        except Exception:                              # noqa: BLE001 - no definitions: fall back to our labels
+            props = []
+        out[name] = {p["name"]: {"label": (p.get("displayName") or "").strip(),
+                                 "hint": _plain(p.get("description")), "order": i}
+                     for i, p in enumerate(props) if p.get("name")}
+    with _DEFS_LOCK:
+        _DEFS.update(at=time.time(), **out)
+        return _DEFS[entity]
+
+
+def _meta_label(key, defs=None):
+    if key in _META_LABEL:
+        return _META_LABEL[key][0]
+    d = (defs or {}).get(key) or {}
+    if d.get("label") and d["label"] != key:          # the display name given in Collate
+        return d["label"]
+    k = re.sub(r"^(agol|geohub)(?=[A-Z])", "", key)             # agolFooBar -> FooBar
+    k = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|_", " ", k).strip()
+    return k[:1].upper() + k[1:].lower() if k else key
+
+
+# the internal review verdict in quality notes (score, decision, failed checks) is not for the public
+_INTERNAL_LINE = re.compile(r"^\s*(\*\*)?(results|decision|review|scorecard)\b|provisional score|"
+                            r"critical checks? failed|returned to provider|stays internal|decision:", re.I)
+
+
+def _text_with_lines(text):
+    t = str(text or "")
+    t = re.sub(r"(?i)<\s*li[^>]*>", "\n- ", t)
+    t = re.sub(r"(?i)<\s*(br\s*/?|/p|/div|/li|/h\d|/tr)\s*>", "\n", t)
+    t = re.sub(r"(?i)<\s*/?\s*(strong|b)\s*>", "**", t)
+    t = html.unescape(re.sub(r"<[^>]+>", "", t))
+    lines = [re.sub(r"[ \t]+", " ", x).strip() for x in t.splitlines()]
+    lines = [x for x in lines if not _INTERNAL_LINE.search(x)]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _meta_value(key, v):
+    v = _text_with_lines(v)
+    if re.match(r"\s*\[(confirm|to confirm|tbc|todo)", v, re.I):   # placeholder still to be confirmed
+        return ""
+    v = re.sub(r"\s*\([^()]*\bconfirm\b[^()]*\)", "", v, flags=re.I)        # "(... confirm with the producer)"
+    v = _CONFIRM_RX.sub("", v).strip(" ;,")
+    if key == "agolRecordCount" and v.isdigit():
+        v = f"{int(v):,}"
+    if key in ("agolCreated", "agolModified") and v.isdigit() and len(v) >= 10:   # epoch (ms or s)
+        try:
+            n = int(v) / (1000 if len(v) >= 13 else 1)
+            v = time.strftime("%Y-%m-%d", time.gmtime(n))
+        except (ValueError, OverflowError, OSError):
+            pass
+    return v
+
+
+_GROUP_HINTS = [("Coverage", r"extent|region|admin|bbox|bounding|coverage|temporal|period|start|end"),
+                ("Spatial", r"crs|coordinate|reference ?system|geometry|resolution|scale|projection|epsg|record ?count"),
+                ("Quality & lineage", r"method|lineage|quality|accuracy|validation|source ?imagery|standard|created|modified"),
+                ("General", r"provider|summary|title|version|format|frequency|licen|terms|credit|keyword|tag|type|purpose|theme")]
+
+
+def _meta_group(key, label):
+    if key in _META_LABEL:
+        return _META_LABEL[key][1]
+    text = f"{re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', key)} {label}".lower()
+    return next((g for g, rx in _GROUP_HINTS if re.search(rx, text)), "Other")
+
+
+def _public_metadata(ext, entity="table"):
+    """[{key, label, value, group, hint}] for the Metadata tab - only properties safe for the public
+    portal, labelled and ordered as in the internal catalogue's custom property definitions."""
+    props = access.dataset_package.public_properties(ext, allow_list=(entity == "table"))
+    for keep, drop in _DUPLICATES:                                # same fact under an older / ArcGIS name
+        if props.get(keep):
+            props.pop(drop, None)
+    try:
+        defs = _prop_defs(entity) if props else {}
+    except Exception:                                             # noqa: BLE001
+        defs = {}
+    out = [{"key": k, "label": _meta_label(k, defs), "value": _meta_value(k, v),
+            "group": None, "hint": (defs.get(k) or {}).get("hint") or None} for k, v in props.items()]
+    for p in out:
+        p["group"] = _meta_group(p["key"], p["label"])
+    out = [p for p in out if p["value"]]
+    big = len(_META_ORDER) + 1000
+    out.sort(key=lambda p: (_META_ORDER.get(p["key"], big + (defs.get(p["key"]) or {}).get("order", 999)), p["label"]))
+    return out
+
+
+def _norm(text):
+    t = re.sub(r"(?i)<\s*(/p|/div|/li|/h\d|br\s*/?|/td|/th)\s*>", " ", str(text or ""))
+    t = _plain(t).lower().replace("\u2014", "-").replace("\u2013", "-")
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def _without_description_repeats(props, description):
+    """Drop properties the dataset description already states (e.g. "Data provider: RURA" or a
+    Methodology paragraph pasted in both places), so the Metadata tab never says a thing twice."""
+    desc = _norm(description)
+    if not desc:
+        return props
+    words = set(desc.split())
+    out = []
+    for p in props:
+        v = _norm(p["value"])
+        if not v:
+            continue
+        if len(v) >= 3 and f" {v} " in f" {desc} ":                 # the value appears word for word
+            continue
+        vw = v.split()
+        if len(vw) >= 6 and sum(w in words for w in vw) / len(vw) >= 0.85:   # a long text mostly repeated
+            continue
+        out.append(p)
+    return out
+
+
+def publish_report(only_public=True):
+    """Every dataset marked Public internally, and whether the portal shows it (and why not)."""
+    lines, n_pub, n_hidden = [], 0, 0
+    for schema in (PUBLIC_SCHEMAS or [None]):
+        after = None
+        while True:
+            params = {"limit": 200, "fields": "tags,extension"}
+            if schema:
+                params["databaseSchema"] = schema
+            if after:
+                params["after"] = after
+            page = _om("tables", params)
+            for t in page.get("data", []):
+                signals = access.public_signals(t)
+                if only_public and not signals:
+                    continue
+                why = publish_blocker(t)
+                if why is None:
+                    n_pub += 1
+                    lines.append(f"  PUBLISHED  {t['fullyQualifiedName']}")
+                else:
+                    n_hidden += 1
+                    lines.append(f"  HIDDEN     {t['fullyQualifiedName']}\n             why: {why}"
+                                 + (f"   (marked Public by: {', '.join(signals)})" if signals else ""))
+            after = page.get("paging", {}).get("after")
+            if not after:
+                break
+    rows = internal_status()
+    src = (f"internal catalogue {INTERNAL_CATALOGUE_URL}" if rows is not None else
+           f"this portal's own rules (internal catalogue {'not set' if not INTERNAL_CATALOGUE_URL else 'NOT REACHABLE: ' + str(_internal['error'])})")
+    head = [f"Accessibility read from: {src}",
+            f"Datasets marked Public internally: {n_pub + n_hidden}   published: {n_pub}   hidden: {n_hidden}",
+            f"(sources read: {', '.join(PUBLIC_SCHEMAS) if PUBLIC_SCHEMAS else 'all'})", ""]
+    return "\n".join(head + lines)
+
+
+def metadata_report(fqn):
+    """Every custom property of a dataset and whether the public portal shows it (for the
+    "show-metadata" command, so a steward can see at once why something is or is not public)."""
+    t = _om(f"tables/name/{requests.utils.quote(fqn, safe='')}", {"fields": "tags,extension,columns"})
+    ext = t.get("extension") or {}
+    repeated = {p["key"] for p in _public_metadata(ext)} - {p["key"] for p in
+                _without_description_repeats(_public_metadata(ext), t.get("description"))}
+    shown = {p["key"]: p for p in _without_description_repeats(_public_metadata(ext), t.get("description"))}
+    lines = [f"Dataset: {t.get('displayName') or t['name']}  ({fqn})",
+             f"Public portal: {'PUBLISHED' if publish_blocker(t) is None else 'HIDDEN - ' + publish_blocker(t)}",
+             f"Marked Public by: {', '.join(access.public_signals(t)) or 'nothing'}",
+             f"Custom properties in the catalogue: {len(ext)}   shown publicly: {len(shown)}", ""]
+    for k, v in ext.items():
+        if k in shown:
+            lines.append(f"  SHOWN   {shown[k]['label']}: {shown[k]['value'][:90]}")
+        else:
+            why = ("private / internal field" if k not in access.dataset_package.public_properties({k: v})
+                   else "already in the description" if k in repeated else "empty, placeholder or duplicate")
+            lines.append(f"  hidden  {k}  ({why})")
+    hide = access.hidden_columns(t)
+    cols = t.get("columns") or []
+    lines += ["", f"Columns: {len(cols)}   shared publicly: {len(cols) - len(hide)}   (PUBLIC_COLUMN_RULE={access.COLUMN_RULE})"]
+    lines += [f"  {'SHARED ' if c['name'] not in hide else 'hidden '} {c['name']}" for c in cols]
+    return "\n".join(lines)
+
+
+# Column details for the Metadata tab: public tags, constraint, length, column custom
+# properties and (for datasets that are not restricted) the profiler's summary statistics.
+_HIDDEN_TAG_RX = re.compile(r"^(PII|Tier)\.|sensitive|internal|confidential|restricted", re.I)
+_PROFILE_KEYS = [("valuesCount", "Values"), ("nullCount", "Empty values"), ("nullProportion", "Empty (share)"),
+                 ("distinctCount", "Distinct values"), ("uniqueCount", "Unique values"),
+                 ("min", "Minimum"), ("max", "Maximum"), ("mean", "Mean"),
+                 ("minLength", "Shortest text"), ("maxLength", "Longest text")]
+
+
+def _fmt_stat(key, v):
+    if isinstance(v, bool) or v is None:
+        return None
+    if key == "nullProportion" and isinstance(v, (int, float)):
+        return f"{v * 100:.1f}%"
+    if isinstance(v, float):
+        return f"{v:,.4f}".rstrip("0").rstrip(".")
+    if isinstance(v, int):
+        return f"{v:,}"
+    return _plain(str(v))[:120] or None
+
+
+def _glossary(entity):
+    """Glossary terms on a table or column, with the description their tag label carries."""
+    return [{"name": g.get("displayName") or g.get("name") or g["tagFQN"].rsplit(".", 1)[-1], "fqn": g["tagFQN"],
+             "description": _CONFIRM_RX.sub("", _plain(g.get("description")))[:600]}
+            for g in (entity or {}).get("tags") or [] if g.get("source") == "Glossary" and g.get("tagFQN")]
+
+
+def _column_detail(c, restricted=False):
+    tags = [g.get("tagFQN", "") for g in c.get("tags") or [] if g.get("source") != "Glossary"]
+    out = {
+        "name": c["name"],
+        "displayName": c.get("displayName") if c.get("displayName") not in (None, "", c["name"]) else None,
+        "type": c.get("dataTypeDisplay") or c.get("dataType"),
+        "description": _plain(c.get("description")),
+        "constraint": (c.get("constraint") or "").replace("_", " ").title() or None,
+        "dataLength": c.get("dataLength") if (c.get("dataLength") or 0) > 1 else None,
+        "tags": list(dict.fromkeys(t.rsplit(".", 1)[-1] for t in tags if t and not _HIDDEN_TAG_RX.search(t))),
+        "glossary": _glossary(c),
+        "properties": _public_metadata(c.get("extension"), "tableColumn"),
+    }
+    prof = c.get("profile") or {}
+    stats = []
+    for k, label in _PROFILE_KEYS:
+        if restricted and k in ("min", "max", "mean"):            # no values from restricted data
+            continue
+        v = _fmt_stat(k, prof.get(k))
+        if v is not None:
+            stats.append({"label": label, "value": v})
+    out["stats"] = stats
+    return out
+
+
 def _provider(ext):
     """The institution that supplies the data: the dataProvider custom property (framework),
     else the older provider property. Not the owner - that is who is accountable inside RSA."""
@@ -486,9 +782,9 @@ APPROVED_LABELS = {s.strip().lower() for s in os.environ.get("PUBLIC_APPROVED_LA
 
 
 def approved_public(t):
-    return any(g.get("source", "Classification") == "Classification"
-               and g.get("tagFQN", "").rsplit(".", 1)[-1].lower() in APPROVED_LABELS
-               for g in t.get("tags") or [])
+    """Marked Public in the internal catalogue: a classification tag (Data Classification.Public,
+    RSA_Access.Public ...) or an access-level custom property ("Classification level" = Public)."""
+    return bool(access.public_signals(t))
 
 
 def _arcgis_not_public(t):
@@ -504,6 +800,81 @@ def _arcgis_not_public(t):
     v = ext.get("agolSharing")
     v = (v[0] if v else "") if isinstance(v, list) else (v or "")
     return str(v).lower() != "public"
+
+
+_internal = {"at": 0, "rows": None, "error": None}
+_internal_lock = threading.Lock()
+
+
+def internal_status():
+    """{fqn: row} from the internal catalogue's /explore (public status, classification tags, isReady),
+    cached for INTERNAL_CACHE_SECONDS. None when not configured or not reachable (the last good copy
+    is kept for 10 minutes, so a short outage changes nothing)."""
+    if not INTERNAL_CATALOGUE_URL:
+        return None
+    with _internal_lock:
+        if time.time() - _internal["at"] < INTERNAL_CACHE_SECONDS and _internal["rows"] is not None:
+            return _internal["rows"]
+    headers = {"Accept": "application/json"}
+    if GEOHUB_SERVICE_KEY:
+        headers["X-GeoHub-Service"] = GEOHUB_SERVICE_KEY
+    try:
+        r = requests.get(f"{INTERNAL_CATALOGUE_URL}/explore", params={"limit": 5000}, headers=headers, timeout=40)
+        r.raise_for_status()
+        rows = {x["fqn"]: x for x in (r.json().get("tables") or []) if x.get("fqn")}
+        with _internal_lock:
+            _internal.update(at=time.time(), rows=rows, error=None)
+        return rows
+    except Exception as e:                                # noqa: BLE001
+        msg = f"{type(e).__name__}: {getattr(getattr(e, 'response', None), 'status_code', '') or e}"
+        with _internal_lock:
+            _internal["error"] = msg
+            if _internal["rows"] is not None and time.time() - _internal["at"] < 600:
+                return _internal["rows"]
+        print("public_api: internal catalogue not reachable -", msg, "- using this portal's own rules")
+        return None
+
+
+def _level_from_tags(tags):
+    """"Public" / "Internal" / ... from Data Classification.X or RSA_Access.X tag FQNs."""
+    for x in tags or []:
+        head, _, leaf = str(x).partition(".")
+        if leaf and head.lower().replace(" ", "") in access.LEVEL_CLASSIFICATIONS:
+            return leaf.rsplit(".", 1)[-1]
+    return None
+
+
+def access_info(t):
+    """What the public page says about access: the classification and where the decision came from."""
+    rows = internal_status()
+    row = (rows or {}).get(t.get("fullyQualifiedName"))
+    level = _level_from_tags([g.get("tagFQN") for g in t.get("tags") or []]) \
+        or next((v.rsplit(".", 1)[-1] for _, v in access.level_properties(t.get("extension"))), None)
+    return {"classification": level,
+            "internalStatus": row.get("public") if row else None,
+            "source": "GeoHub internal catalogue" if row else "catalogue tags and properties"}
+
+
+def publish_blocker(t):
+    """Why this table is NOT on the public portal (None = it is published). One rule for the
+    list, the dataset page and every download. When the internal catalogue is reachable, its own
+    verdict ("Public portal" in its Explore page) must be "Published" too."""
+    rows = internal_status()
+    if rows is not None:
+        row = rows.get(t.get("fullyQualifiedName"))
+        if row is None:
+            return "not in the internal catalogue"
+        if (row.get("public") or "Published") != "Published":
+            return f"internal catalogue: {row['public']}"
+    tags = {g.get("tagFQN") for g in t.get("tags") or []}
+    if EXCLUDE_TAGS & tags:
+        return "excluded tag"
+    hidden = access.publicly_hidden(t)                    # Sensitive / Confidential / Internal ... or isReady = No
+    if hidden:
+        return hidden
+    if REQUIRE_APPROVAL:
+        return None if approved_public(t) else "not classified Public (no Public tag or Classification level)"
+    return "GeoHub not public" if _arcgis_not_public(t) else None
 
 
 def _is_raster_ext(t):
@@ -565,9 +936,9 @@ def _load_catalogue():
             page = _om("tables", params)
             for t in page.get("data", []):
                 row = _shape(t)
-                # never published: tagged Sensitive (or another PUBLIC_EXCLUDE_TAGS tag) or isReady = No
-                if not EXCLUDE_TAGS & set(row["_tags"]) and not access.publicly_hidden(t) \
-                        and not _arcgis_not_public(t):
+                # published only when classified Public internally, ready and without a hiding tag
+                if publish_blocker(t) is None:
+                    row["published"] = True              # the website trusts this server's verdict
                     rows.append(row)
             after = page.get("paging", {}).get("after")
             if not after:
@@ -579,8 +950,7 @@ def _guard(row, table):
     """Collate is read again for every dataset page, so a dataset tagged Sensitive or set to
     isReady = No a moment ago disappears at once - from that page and, by dropping the cached
     list, from the home page and search too - instead of after the cache expires."""
-    if EXCLUDE_TAGS & {g.get("tagFQN") for g in table.get("tags") or []} or access.publicly_hidden(table) \
-            or _arcgis_not_public(table):
+    if publish_blocker(table) is not None:
         with _cache_lock:
             _cache["rows"] = [r for r in _cache["rows"] if r["fqn"] != row["fqn"]]
         raise HTTPException(404, "That dataset is not published on this portal.")
@@ -656,7 +1026,10 @@ def health():
         database = "connected"
     except HTTPException as e:
         database = e.detail
-    return {"ok": True, "database": database, "schemas": PUBLIC_SCHEMAS}
+    rows = internal_status()
+    internal = ("not set" if not INTERNAL_CATALOGUE_URL else
+                f"connected ({len(rows)} datasets)" if rows is not None else f"not reachable: {_internal['error']}")
+    return {"ok": True, "database": database, "schemas": PUBLIC_SCHEMAS, "internalCatalogue": internal}
 
 
 @app.get("/stats")
@@ -687,19 +1060,27 @@ def datasets():
 @app.get("/datasets/{fqn}")
 def dataset(fqn: str):
     row = find(fqn)
-    t = _om(f"tables/name/{requests.utils.quote(row['fqn'], safe='')}",
-            {"fields": "columns,tags,owners,extension"})
+    path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
+    try:                                              # with the profile: column statistics on the Metadata tab
+        t = _om(path, {"fields": "columns,tags,owners,extension,profile"})
+    except Exception:                                 # noqa: BLE001 - older servers: no profile field
+        t = _om(path, {"fields": "columns,tags,owners,extension"})
     _guard(row, t)
     detail = _with_stats([row])[0]
     hide = access.hidden_columns(t)                   # columns tagged Sensitive are never shown
-    detail["columnList"] = [{"name": c["name"], "type": c.get("dataTypeDisplay") or c.get("dataType"),
-                             "description": _plain(c.get("description"))}
+    # name / type / description as before, plus public tags, column custom properties and statistics
+    detail["columnList"] = [_column_detail(c, row["restricted"])
                             for c in t.get("columns") or [] if c["name"] not in hide]
     detail["columns"] = len(detail["columnList"])
     detail["descriptionHtml"] = t.get("description") or ""
     detail["descriptionBlocks"] = _blocks(t.get("description"))
     detail["provider"] = _provider(t.get("extension"))
     detail["arcgis"] = bool((t.get("extension") or {}).get("agolItemId"))
+    # Metadata tab: safe custom properties, minus what the description already says
+    detail["properties"] = _without_description_repeats(_public_metadata(t.get("extension")), t.get("description"))
+    detail["metadataGroups"] = META_GROUPS
+    detail["glossary"] = _glossary(t)
+    detail["access"] = access_info(t)                   # classification, from the internal catalogue
     detail["format"] = access.builtin_format(t)     # file type inside the default download ZIP
     try:                                             # vector / table / raster, and the formats offered
         detail["kind"] = access.dataset_package.dataset_kind(t)
@@ -1174,6 +1555,20 @@ def my_access(authorization: str = Header(default="")):
 
 
 if __name__ == "__main__":
+    # python public_api.py publish-report  - every dataset marked Public internally, shown or not and why
+    if len(sys.argv) > 1 and sys.argv[1] == "publish-report":
+        try:
+            print(publish_report(only_public="--all" not in sys.argv))
+        except HTTPException as e:
+            sys.exit(f"FAILED: {e.detail}")
+        sys.exit(0)
+    # python public_api.py show-metadata <dataset FQN>  - which custom properties / columns are public
+    if len(sys.argv) > 2 and sys.argv[1] == "show-metadata":
+        try:
+            print(metadata_report(sys.argv[2]))
+        except HTTPException as e:
+            sys.exit(f"FAILED: {e.detail}")
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "init-db":
         target = re.sub(r"password=\S+", "password=***", os.environ.get("PUBLIC_DB_URL", "(PUBLIC_DB_URL not set)"))
         print(f"public_api.py {__file__}\nDatabase: {target}")
