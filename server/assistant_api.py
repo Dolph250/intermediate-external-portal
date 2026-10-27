@@ -76,6 +76,7 @@ def _load_env_file():
 
 _load_env_file()
 
+import om_profile  # noqa: F401  - OM_PROFILE picks Collate / local / public OpenMetadata
 OM = os.environ.get("OM_URL", "http://localhost:8585/api/v1").rstrip("/")
 OM_TOKEN = os.environ.get("OM_TOKEN", "")
 SCHEMAS = [s.strip() for s in (os.environ.get("ASSISTANT_SCHEMAS") or os.environ.get("OM_SCHEMA")
