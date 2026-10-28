@@ -76,6 +76,42 @@ def portal_link(r, path="/profile?tab=access"):
     return f"{base}{path}"
 
 
+def is_public(r):
+    """Asked on the public data portal (its accounts), or inside GeoHub (staff)."""
+    return r.get("source") == "public" or bool(r.get("portalUrl")) or r.get("kind") == "package"
+
+
+def internal_link(path="/profile?tab=access"):
+    """A page of the internal GeoHub portal (sign-in first if needed, then straight back here)."""
+    return os.environ.get("PORTAL_PUBLIC_URL", "http://localhost:5173/geohub").rstrip("/") + path
+
+
+def requests_link(r, request_id=None):
+    """The requester's own "My data access" page, on the portal they asked from."""
+    path = f"/profile?tab=access{f'&request={request_id}' if request_id else ''}"
+    return portal_link(r, path) if is_public(r) else internal_link(path)
+
+
+def _token_box(tok, until):
+    return (f"<p style=\"background:#EAF6FB;border-left:3px solid #009DD7;padding:10px 12px\">Access token<br>"
+            f"<code style=\"font-size:14px\">{html.escape(tok)}</code><br>"
+            f"<span style=\"color:#55636F\">Valid until {until}</span></p>")
+
+
+def _admin_alert(r, subject, text_lines, html_lines):
+    """One email to each admin, with a button that opens the request in GeoHub > Data access."""
+    review = internal_link(f"/access?request={r['id']}")
+    body_text = text_lines + f"\nReview and approve or decline it in GeoHub (sign in with your admin account):\n{review}\n"
+    body_html = _wrap(subject.split(" from ")[0], html_lines + _button(review, "Review the request")
+                      + f"<p style=\"color:#55636F;font-size:13px\">Reference {html.escape(r.get('group') or r['id'])}. "
+                      "You will be asked to sign in to GeoHub with your admin account first.</p>")
+    admins = admin_emails()
+    if not admins:
+        print("[email] no admin to alert: set GEOHUB_TEAM or create an admin account")
+    for a in admins:                                    # one email each: a bad address can't block the others
+        send(a, subject, body_text, body_html)
+
+
 def _button(url, label):
     return (f'<p style="margin:22px 0"><a href="{html.escape(url)}" style="display:inline-block;background:#009DD7;'
             f'color:#fff;padding:12px 24px;border-radius:999px;text-decoration:none;font-weight:600">{label}</a></p>')
@@ -135,7 +171,7 @@ def _code_example(c, fqn, tok, raster):
             f"    params={{\"token\": \"{tok}\", \"limit\": 1000}}).json()")
 
 
-LAYOUT = "2026-10-27: one Access data button"     # printed at start-up: shows which mailer.py is running
+LAYOUT = "2026-10-28: internal = public, one Access data button"     # printed at start-up: shows which mailer.py is running
 
 
 def check():
@@ -222,24 +258,33 @@ This is an automatic message.</p></div>"""
 
 
 def request_received(r):
-    """To the requester, and a heads-up to the team."""
-    c = _cfg()
+    """API token request: a receipt to the requester (with a button to follow it) and an alert
+    to every admin (with a button to review it) - the same as for the public portal's data requests."""
     ds = r.get("datasetTitle") or r.get("dataset")
-    text = (f"Hello {r['name']},\n\nWe received your request for access to \"{ds}\".\n"
-            f"Reference: {r['id']}\nStatus: pending review\n\n"
-            "A member of the GeoHub team will review it. When it is approved you will get a "
-            "second email with your access token and instructions.\n")
-    res = send(r["email"], f"GeoHub: request received for {ds}", text, _wrap(
+    mine = requests_link(r, r["id"])
+    where = "the portal" if is_public(r) else "GeoHub"
+    text = (f"Hello {r['name']},\n\nWe received your request for API access to \"{ds}\" (reference {r['id']}).\n\n"
+            "The Rwanda Space Agency team will review it. You will get an email when it is approved or declined.\n\n"
+            f"Follow it here (sign in to {where}):\n{mine}\n")
+    res = send(r["email"], f"Rwanda Space Agency: request {r['id']} received", text, _wrap(
         "Your request was received",
-        f"<p>Hello {html.escape(r['name'])},</p><p>We received your request for access to "
-        f"<b>{html.escape(ds)}</b>.</p><p>Reference: <code>{r['id']}</code><br>Status: "
-        f"pending review</p><p>When it is approved you will receive a second email with your "
-        f"access token.</p>"))
-    if c["team"]:
-        send(c["team"], f"GeoHub: new access request for {ds}",
-             f"{r['name']} ({r['email']}, {r.get('organisation', '')}) asks for {ds}.\n"
-             f"Usage: {r.get('usageType')}; purposes: {', '.join(r.get('purposes') or [])}\n"
-             f"Note: {r.get('note') or '-'}\n\nReview it on the Data access page of the portal.")
+        f"<p>Hello {html.escape(r['name'])},</p><p>We received your request for API access to "
+        f"<b>{html.escape(ds)}</b> (reference <code>{html.escape(r['id'])}</code>).</p>"
+        "<p>The Rwanda Space Agency team will review it. You will get an email when it is approved or declined.</p>"
+        + _button(mine, "Follow my request")
+        + f'<p style="color:#55636F;font-size:13px">You will be asked to sign in to {where} first.</p>'))
+    purposes = ", ".join(r.get("purposes") or []).lower().replace("_", " ") or "-"
+    use = "Commercial" if r.get("usageType") == "COMMERCIAL" else "Non-commercial"
+    origin = "the public portal" if is_public(r) else "GeoHub (internal)"
+    _admin_alert(r, f"New API access request {r['id']} from {r['name']} ({r.get('organisation') or '-'})",
+                 f"{r['name']} <{r['email']}>, {r.get('organisation') or '-'} - from {origin}\n"
+                 f"Dataset: {ds}\nUse: {use}; purposes: {purposes}\nNote: {r.get('note') or '-'}\n",
+                 f"<p><b>{html.escape(r['name'])}</b> &lt;{html.escape(r['email'])}&gt;, "
+                 f"{html.escape(r.get('organisation') or '-')} <span style=\"color:#55636F\">· from {origin}</span></p>"
+                 f"<p><b>Dataset:</b> {html.escape(ds)}"
+                 + (' <span style="color:#F57F29;font-weight:700">(restricted)</span>' if r.get("restricted") else "")
+                 + f"<br><b>Use:</b> {use} · {html.escape(purposes)}</p>"
+                 + (f"<p><b>Note:</b> {html.escape(r['note'])}</p>" if r.get("note") else ""))
     return res
 
 
@@ -253,20 +298,21 @@ def approved(r, days, automatic=False):
     csv = f"{c['public']}/data/{fqn}/download.csv?token={tok}"
     tif = f"{c['public']}/data/{fqn}/download/geotiff?token={tok}"
     py = _code_example(c, fqn, tok, raster)
-    # Public portal requests: buttons that open the dataset's page (sign in first if needed).
-    portal = r.get("source") == "public" or bool(r.get("portalUrl"))
-    links = dataset_links(r, fqn) if portal else None
+    # Public portal: the button opens the dataset's Download tab. GeoHub (internal): the same email,
+    # its button opens My data access in GeoHub (token, "Use in code" / Jupyter, Python, curl, R, JavaScript).
+    portal = is_public(r)
+    links = dataset_links(r, fqn) if portal else {"download": requests_link(r, r["id"])}
     how = "approved automatically" if automatic else "approved"
     direct = (f"Image as GeoTIFF (zip):  {tif}\n" if raster
               else f"Rows as JSON:  {rows}\nWhole table as CSV:  {csv}\n")
-    on_portal = (f"Access data (sign in with your portal account):\n{links['download']}\n\n") if links else ""
+    on_portal = (f"Access data (sign in with your {'portal' if portal else 'GeoHub'} account):\n{links['download']}\n\n")
     text = (f"Hello {r['name']},\n\nYour request for \"{ds}\" was {how}.\n\n"
             f"Access token: {tok}\nValid until: {expires}\n\n"
-            + (on_portal if links else f"{direct}\nIn Python:\n{py}\n\n") +
+            + on_portal +
             "Keep the token private: anyone holding it can read this dataset, and every "
             "download is logged against it.\n")
     subject = (f"RSA Geospatial Data Portal: access granted for {ds}" if automatic
-               else f"GeoHub: access approved for {ds}")
+               else f"Rwanda Space Agency: access approved for {ds}")
     note = (" automatically. RSA reviews access regularly and may revoke a token that is misused"
             if automatic else "")
     return send(r["email"], subject, text, _wrap(
@@ -280,20 +326,31 @@ def approved(r, days, automatic=False):
         + (_dataset_buttons(r, fqn)
            + '<p style="color:#55636F;font-size:13px">Sign in to the portal; the dataset opens on its '
              "<b>Download</b> tab.</p>" if portal else
-           (f"<p style=\"font-size:13px\">Direct link: <a href=\"{html.escape(tif)}\">Image as GeoTIFF (zip)</a></p>"
-            if raster else
-            f"<p style=\"font-size:13px\">Direct links: <a href=\"{html.escape(rows)}\">Rows as JSON</a> &nbsp;·&nbsp; "
-            f"<a href=\"{html.escape(csv)}\">Download CSV</a></p>")
-           + f"<pre style=\"background:#F4F6F8;padding:10px;font-size:12px;white-space:pre-wrap;word-break:break-all\">{html.escape(py)}</pre>")
+           f'<p style="margin:14px 0 6px">' + _solid_button(links["download"], "Access data") + "</p>"
+           + '<p style="color:#55636F;font-size:13px;margin:0 0 6px">'
+           + ("The image as GeoTIFF with its metadata (JSON) and a README, " if raster else
+              "Rows, CSV and downloads with the metadata (JSON) and a README, ")
+           + "plus Jupyter (<b>Use in code</b>) and ready-to-run code in Python, curl, R and JavaScript.</p>"
+           + '<p style="color:#55636F;font-size:13px">Sign in to GeoHub; your request opens in '
+             "<b>My data access</b>.</p>")
         + f"<p style=\"color:#55636F\">Keep the token private: every download is logged against it.</p>"))
 
 
 def revoked(r):
+    """API token revoked: the same email as for a data request (reason, button to my requests)."""
     ds = r.get("datasetTitle") or r.get("dataset")
-    text = (f"Hello {r['name']},\n\nYour access token for \"{ds}\" has been revoked and no "
-            "longer works. Reply to this email if you think this is a mistake.\n")
-    return send(r["email"], f"GeoHub: access revoked for {ds}", text,
-                _wrap("Your access was revoked", f"<p>{html.escape(text)}</p>"))
+    why = r.get("revokeReason")
+    link = requests_link(r)
+    text = (f"Hello {r['name']},\n\nYour API access to \"{ds}\" has been revoked by the Rwanda Space Agency. "
+            "The token no longer works.\n" + (f"\nReason: {why}\n" if why else "")
+            + f"\nYour requests: {link}\nReply to this email if you think this is a mistake.\n")
+    return send(r["email"], f"Rwanda Space Agency: access revoked - {ds}", text,
+                _wrap("Your access was revoked",
+                      f"<p>Hello {html.escape(r['name'])},</p><p>Your API access to <b>{html.escape(ds)}</b> "
+                      "has been revoked by the Rwanda Space Agency. The token no longer works.</p>"
+                      + (f"<p><b>Reason:</b> {html.escape(why)}</p>" if why else "")
+                      + _button(link, "See my requests")
+                      + "<p>Reply to this email if you think this is a mistake.</p>"))
 
 
 # ------------------------------------------------------------------ data requests (public portal)
@@ -403,14 +460,16 @@ def package_revoked(r):
 def declined(r):
     asked = r.get("dataRequested") or r.get("datasetTitle") or r.get("dataset")
     why = r.get("declineReason")
-    text = (f"Hello {r['name']},\n\nThe Rwanda Space Agency could not approve your data request "
+    link = requests_link(r)
+    what = "data request" if r.get("kind") == "package" else "API access request"
+    text = (f"Hello {r['name']},\n\nThe Rwanda Space Agency could not approve your {what} "
             f"({asked}).\n" + (f"\nReason: {why}\n" if why else "")
-            + f"\nYour requests: {portal_link(r)}\nReply to this email if you have questions or want to send more information.\n")
-    return send(r["email"], "Rwanda Space Agency: data request not approved", text, _wrap(
-        "Your data request was not approved",
-        f"<p>Hello {html.escape(r['name'])},</p><p>The Rwanda Space Agency could not approve your data request "
+            + f"\nYour requests: {link}\nReply to this email if you have questions or want to send more information.\n")
+    return send(r["email"], f"Rwanda Space Agency: {what} not approved", text, _wrap(
+        f"Your {what} was not approved",
+        f"<p>Hello {html.escape(r['name'])},</p><p>The Rwanda Space Agency could not approve your {what} "
         f"(<i>{html.escape(asked or '')}</i>).</p>" + (f"<p><b>Reason:</b> {html.escape(why)}</p>" if why else "")
-        + _button(portal_link(r), "See my requests")
+        + _button(link, "See my requests")
         + "<p>Reply to this email if you have questions or want to send more information.</p>"))
 
 
