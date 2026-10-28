@@ -18,7 +18,7 @@ import zlib
 import numpy as np
 
 MAX_PX = int(os.environ.get("MAP_MAX_PX", "2048"))
-CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".map_cache")
+CACHE_DIR = os.environ.get("MAP_CACHE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".map_cache")
 _MEM = {}                    # fqn -> dict(data, valid, bounds, sig)
 _LOCKS = {}
 _LOCKS_GUARD = threading.Lock()
