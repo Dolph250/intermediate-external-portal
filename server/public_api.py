@@ -69,11 +69,20 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 import requests
-from fastapi import Body, FastAPI, Header, HTTPException
+from fastapi import Body, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 import pgdb   # psycopg2, or pg8000 where Windows blocks psycopg2's DLL
 
+
+
+def source_label(service):
+    """The source system as the public sees it: internal database names get the RSA name
+    (rsadb -> RSA GeoHub). More pairs: set PUBLIC_SOURCE_NAMES=rsadb=RSA GeoHub;other=Other name"""
+    name = (service or {}).get("displayName") or (service or {}).get("name")
+    pairs = dict(p.split("=", 1) for p in os.environ.get("PUBLIC_SOURCE_NAMES", "rsadb=RSA GeoHub;RSA_GeoHub_Enterprise=RSA GeoHub Enterprise;geohub_enterprise=RSA GeoHub Enterprise").split(";") if "=" in p)
+    pairs = {k.strip().lower(): v.strip() for k, v in pairs.items()}
+    return pairs.get(str(name or "").lower(), name)
 
 def _load_env_file():
     """Read ~/.geohub.env (or GEOHUB_ENV) like the live server does, so the command
@@ -154,7 +163,9 @@ app.add_middleware(CORSMiddleware,
                    allow_origins=[o.strip() for o in os.environ.get("PUBLIC_PORTAL_ORIGINS", "*").split(",") if o.strip()],
                    # any local dev port (Vite moves to 5181, 5182... when 5180 is busy); set it empty to turn off
                    allow_origin_regex=os.environ.get("PUBLIC_PORTAL_ORIGIN_REGEX", r"http://(localhost|127\.0\.0\.1)(:\d+)?") or None,
-                   allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"])
+                   allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["*"],
+                   # the map images say where they go (map_routes.py)
+                   expose_headers=["X-Image-Bounds", "X-Image-Quality"])
 try:                                    # gzip JSON answers: pages fill much sooner on slow connections
     from json_gzip import JsonGzip
     app.add_middleware(JsonGzip)
@@ -879,8 +890,12 @@ def publish_blocker(t):
 
 
 def _is_raster_ext(t):
-    import data_package
-    return data_package.ext_says_raster(t.get("extension"))
+    """An image according to its ArcGIS properties (agolKind, agolGeometryType, /ImageServer URL)."""
+    try:
+        import data_package
+        return data_package.ext_says_raster(t.get("extension"))
+    except Exception:                                      # noqa: BLE001
+        return False
 
 
 def _shape(t):
@@ -899,7 +914,7 @@ def _shape(t):
         "tags": [x for x in tags if not x.startswith(("Tier.", "Theme.", "DataType."))],
         "tier": next((x.split(".", 1)[1] for x in tags if x.startswith("Tier.")), None),
         "owners": [o.get("displayName") or o.get("name") for o in t.get("owners") or []],
-        "source": service.get("displayName") or service.get("name"),
+        "source": source_label(service),
         "columns": len(t.get("columns") or []) - len(access.hidden_columns(t)),
         "updatedAt": t.get("updatedAt"),
         "restricted": any(x.startswith("Tier.Tier1") or x.endswith(".Sensitive") for x in tags),
@@ -948,6 +963,8 @@ def _load_catalogue():
 
 
 def _guard(row, table):
+    if row.get("granted"):                       # opened through the visitor's own approved access
+        return
     """Collate is read again for every dataset page, so a dataset tagged Sensitive or set to
     isReady = No a moment ago disappears at once - from that page and, by dropping the cached
     list, from the home page and search too - instead of after the cache expires."""
@@ -957,11 +974,54 @@ def _guard(row, table):
         raise HTTPException(404, "That dataset is not published on this portal.")
 
 
-def find(fqn):
+def _viewer(authorization="", session=""):
+    """The signed-in visitor, or None (never an error: most visitors are anonymous)."""
+    auth = authorization or (f"Bearer {session}" if session else "")
+    if not auth:
+        return None
+    try:
+        return current_user(auth)
+    except HTTPException:
+        return None
+
+
+def _granted(u, fqn):
+    """Has this visitor a live approved request (API token or data request) for this dataset?"""
+    if not u:
+        return False
+    now = time.time()
+    for r in access.load()["requests"]:
+        if (r.get("email") or "").lower() != u["email"].lower() or r.get("status") != "approved" or not r.get("token"):
+            continue
+        if r.get("expires") and r["expires"] < now:
+            continue
+        if r.get("dataset") == fqn or fqn in (r.get("datasets") or []):
+            return True
+    return False
+
+
+_granted_rows = {}
+
+
+def find(fqn, authorization="", session=""):
+    """A published dataset; or, for a visitor whose request for it was approved, a dataset that is
+    not published on the portal (e.g. from GeoHub Enterprise): they can open its page, preview it,
+    see it on the map and download it. Nobody else sees it."""
     fqn = unquote(unquote(fqn))
     for r in catalogue():
         if r["fqn"] == fqn:
             return r
+    if _granted(_viewer(authorization, session), fqn):
+        hit = _granted_rows.get(fqn)
+        if not hit or time.time() - hit[0] > CACHE_SECONDS:
+            try:
+                t = _om(f"tables/name/{requests.utils.quote(fqn, safe='')}",
+                        {"fields": "owners,tags,columns,extension"})
+            except HTTPException:
+                raise HTTPException(404, "That dataset could not be found in the catalogue.")
+            hit = (time.time(), {**_shape(t), "granted": True})
+            _granted_rows[fqn] = hit
+        return hit[1]
     raise HTTPException(404, "That dataset is not published on this portal.")
 
 
@@ -1013,7 +1073,7 @@ def _with_stats(rows):
                     "views": views.get(r["fqn"], 0), "shares": shares.get(r["fqn"], 0),
                     "downloads": a.get("calls", 0),
                     # same sources as GET /datasets/{fqn}/map: ArcGIS item, exported layer file, PostGIS
-                    "hasMap": not r["restricted"] and (r.get("arcgis") or _layer_file(r["fqn"]) is not None
+                    "hasMap": (not r["restricted"] or bool(r.get("granted"))) and (r.get("arcgis") or _layer_file(r["fqn"]) is not None
                                                         or r.get("dataType") == "Raster"
                                                         or os.environ.get("PG_ENABLED", "1") != "0")})
     return out
@@ -1059,8 +1119,8 @@ def datasets():
 
 
 @app.get("/datasets/{fqn}")
-def dataset(fqn: str):
-    row = find(fqn)
+def dataset(fqn: str, authorization: str = Header(default="")):
+    row = find(fqn, authorization)
     path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
     try:                                              # with the profile: column statistics on the Metadata tab
         t = _om(path, {"fields": "columns,tags,owners,extension,profile"})
@@ -1095,7 +1155,7 @@ def dataset(fqn: str):
 
 
 @app.get("/datasets/{fqn}/sample")
-def sample(fqn: str):
+def sample(fqn: str, authorization: str = Header(default="")):
     """Rows for the Preview tab, read from the dataset itself, with every attribute column.
 
     A big dataset (more than 30 rows) shows its first 10 rows; a smaller one its first 5
@@ -1104,8 +1164,8 @@ def sample(fqn: str):
     cannot be read, the catalogue's stored sample (OpenMetadata sampleData) is used instead,
     with the profiler's row count when there is one. Geometry columns are left out of the
     table (they are on the Visualize tab)."""
-    row = find(fqn)
-    if row["restricted"]:
+    row = find(fqn, authorization)
+    if row["restricted"] and not row.get("granted"):
         raise HTTPException(403, "Sample rows are not shown for restricted datasets.")
     path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
     try:
@@ -1172,11 +1232,11 @@ NON_ATTRIBUTE_TYPES = {"GEOMETRY", "GEOGRAPHY", "POINT", "POLYGON", "LINESTRING"
 
 
 @app.get("/datasets/{fqn}/map")
-def map_layer(fqn: str, limit: int = MAP_LIMIT):
+def map_layer(fqn: str, limit: int = MAP_LIMIT, authorization: str = Header(default=""), session: str = ""):
     """Features for the "Visualize" sub-tab: geometry in EPSG:4326 (rounded to ~1 m) plus a few
     columns for pop-ups. Enough to see the data; the complete table is the signed-in download."""
-    row = find(fqn)
-    if row["restricted"]:
+    row = find(fqn, authorization, session)
+    if row["restricted"] and not row.get("granted"):
         raise HTTPException(403, "The map is not shown for restricted datasets.")
     table = access.om_table(row["fqn"])
     _guard(row, table)
@@ -1198,14 +1258,14 @@ RASTER_CACHE_SECONDS = int(os.environ.get("RASTER_PREVIEW_CACHE_SECONDS", "3600"
 
 
 @app.get("/datasets/{fqn}/raster")
-def raster_layer(fqn: str):
+def raster_layer(fqn: str, authorization: str = Header(default=""), session: str = ""):
     """A light GeoTIFF (at most RASTER_PREVIEW_MAX_PX on its longest side, original pixel values,
     all bands) of an image dataset. The portal map reads it in the browser, like ArcGIS Pro reads
     a .tif: bands, colour stretch and pixel values on click. The full image is the signed-in download."""
     import data_package
     from fastapi.responses import Response
-    row = find(fqn)
-    if row["restricted"]:
+    row = find(fqn, authorization, session)
+    if row["restricted"] and not row.get("granted"):
         raise HTTPException(403, "The map is not shown for restricted datasets.")
     table = access.om_table(row["fqn"])
     _guard(row, table)
@@ -1230,8 +1290,9 @@ def raster_layer(fqn: str):
 
 
 @app.post("/datasets/{fqn}/view")
-def view(fqn: str, payload: dict = Body(default={}), x_forwarded_for: str = Header(default="")):
-    row = find(fqn)
+def view(fqn: str, payload: dict = Body(default={}), x_forwarded_for: str = Header(default=""),
+         authorization: str = Header(default="")):
+    row = find(fqn, authorization)
     # every visit counts (or one per visitor per PUBLIC_VIEW_WINDOW seconds, if set)
     bucket = int(time.time() // VIEW_WINDOW) if VIEW_WINDOW > 0 else secrets.token_hex(8)
     visitor = hashlib.sha256((str(payload.get("visitor") or "") + "|" + (x_forwarded_for or "") +
@@ -1245,8 +1306,8 @@ def view(fqn: str, payload: dict = Body(default={}), x_forwarded_for: str = Head
 
 
 @app.post("/datasets/{fqn}/share")
-def share(fqn: str, payload: dict = Body(default={})):
-    row = find(fqn)
+def share(fqn: str, payload: dict = Body(default={}), authorization: str = Header(default="")):
+    row = find(fqn, authorization)
     platform = str(payload.get("platform") or "link")[:20]
     try:
         query("INSERT INTO dataset_shares (fqn, platform) VALUES (%s, %s)", (row["fqn"], platform))
@@ -1457,6 +1518,9 @@ def request_access(payload: dict = Body(...), authorization: str = Header(defaul
         "note": (payload.get("note") or "").strip()[:1000], "restricted": row["restricted"],
         "owners": row["owners"], "status": "pending", "requested": time.strftime("%Y-%m-%d %H:%M"),
         "token": None, "expires": None, "source": "public", "publicUserId": u["id"],
+        # the email's buttons open this dataset on the portal; images get GeoTIFF links
+        "portalUrl": (os.environ.get("PUBLIC_PORTAL_URL") or payload.get("portalUrl") or "").rstrip("/"),
+        "dataKinds": {row["fqn"]: "raster" if row.get("dataType") == "Raster" else "other"},
     }
     auto = AUTO_APPROVE and not entry["restricted"]
     if auto:                                     # public portal: approved at once, still revocable
@@ -1553,6 +1617,59 @@ def my_access(authorization: str = Header(default="")):
                                    "downloadUrl": f'{base}/package/{r["token"]}/{i + 1}'}
                                   for i, f in enumerate(fqns)] if live else []})
     return {"requests": rows, "publicUrl": os.environ.get("ACCESS_PUBLIC_URL", "").rstrip("/")}
+
+
+
+# ================================================================== map (same as the internal portal)
+# "Visualize" of images uses the internal portal's map code (map_routes.py): what the dataset is
+# (/geo/map/info: vector, raster or table, its bands), and the image itself as 256 px tiles
+# (/geo/map/tile) or one picture (/geo/map/image, PostGIS rasters). Only these three routes are
+# public, and only for a dataset the visitor may see: published (not restricted), or given to them.
+# Features keep coming from /datasets/{fqn}/map, which leaves Sensitive columns out.
+_seen = {}                                       # (session, fqn) -> (time, allowed)
+
+
+def _map_guard(request: Request, authorization: str = Header(default="")):
+    fqn = request.query_params.get("fqn") or ""
+    session = request.query_params.get("session") or ""
+    key = (authorization or session, fqn)
+    hit = _seen.get(key)
+    if hit and time.time() - hit[0] < 60:          # tiles come by the dozen: decide once a minute
+        if not hit[1]:
+            raise HTTPException(404, "That dataset is not published on this portal.")
+        return
+    try:
+        row = find(fqn, authorization, session)
+        ok = not row["restricted"] or bool(row.get("granted"))
+    except HTTPException:
+        ok = False
+    if len(_seen) > 5000:
+        _seen.clear()
+    _seen[key] = (time.time(), ok)
+    if not ok:
+        raise HTTPException(404, "That dataset is not published on this portal.")
+
+
+class _CatalogueShim:
+    """What map_routes.py needs from the catalogue API, done with this server's Collate access."""
+    @staticmethod
+    def om(path, **params):
+        return _om(path.lstrip("/"), params or None)
+
+
+try:
+    import map_routes
+    from fastapi import APIRouter, Depends
+    map_routes.bind(_CatalogueShim)
+    _geo = APIRouter()
+    for _r in map_routes.router.routes:
+        if getattr(_r, "path", "") in ("/map/info", "/map/image", "/map/tile/{z}/{x}/{y}"):
+            _geo.routes.append(_r)
+    app.include_router(_geo, prefix="/geo", dependencies=[Depends(_map_guard)])
+except Exception as _map_error:                    # noqa: BLE001 - the portal works without it
+    print(f"[map] image maps are off: {type(_map_error).__name__}: {_map_error} "
+          "(map_routes.py and raster_preview.py must be next to public_api.py; pip install numpy)",
+          file=sys.stderr)
 
 
 if __name__ == "__main__":

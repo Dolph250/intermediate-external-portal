@@ -4,6 +4,7 @@ import BrandMark from './BrandMark'
 import ThemeMenu from './ThemeMenu'
 import AccountMenu from './AccountMenu'
 import Icon from './Icon'
+import RequestDataButton from './RequestData'
 import { useTheme } from '../context/ThemeContext'
 
 export default function Header({ themeCounts }: { themeCounts?: any; children?: any }) {
@@ -38,6 +39,8 @@ export default function Header({ themeCounts }: { themeCounts?: any; children?: 
         <nav className={`header-nav ${menu ? 'open' : ''}`}>
           <NavLink to="/" end className="nav-link">Home</NavLink>
           <ThemeMenu counts={themeCounts} />
+          {/* Same form as the home page button; signed out: sign in first, then it opens */}
+          <RequestDataButton className="nav-link nav-btn" openKey="nav">Request data</RequestDataButton>
           <NavLink to="/about" className="nav-link">About</NavLink>
           <button type="button" className="icon-btn" onClick={toggle}
                   title={dark ? 'Light mode' : 'Dark mode'} aria-label={dark ? 'Light mode' : 'Dark mode'}>

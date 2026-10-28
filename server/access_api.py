@@ -157,6 +157,49 @@ def where_text(fqn, schema, name):
             f"PG_HOST_/PG_PORT_/PG_USER_/PG_PASSWORD_<SERVICE> for this service.")
 
 
+_db_found = {}                               # fqn -> database that really holds the table
+
+
+def _find_database(pg, fqn):
+    """The catalogue names a database this PostgreSQL does not have (e.g. "gisdb" when the data
+    was loaded into "gisdb_2024"): look in every database of the server for schema.table."""
+    if fqn in _db_found:
+        return _db_found[fqn]
+    parts = (fqn or "").split(".")
+    schema, name = (parts[-2], parts[-1]) if len(parts) >= 4 else ("public", parts[-1] if parts else "")
+    names = []
+    for start in (PG["dbname"], "postgres"):
+        try:
+            conn = pgdb.connect(dict(pg, dbname=start), readonly=True, timeout=20)
+        except Exception:                                   # noqa: BLE001
+            continue
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY datname")
+            names = [r[0] for r in cur.fetchall()]
+        finally:
+            conn.close()
+        break
+    want = [PG["dbname"]] + sorted(names, key=lambda n: (not n.startswith(pg["dbname"]), n))
+    for db in dict.fromkeys(want):
+        try:
+            conn = pgdb.connect(dict(pg, dbname=db), readonly=True, timeout=20)
+        except Exception:                                   # noqa: BLE001
+            continue
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT to_regclass(%s)::text", (f'"{schema}"."{name}"',))
+            if cur.fetchone()[0]:
+                print(f"[data] database \"{pg['dbname']}\" (from the catalogue) does not exist here; "
+                      f"{schema}.{name} found in \"{db}\"", file=sys.stderr)
+                _db_found[fqn] = db
+                return db
+        finally:
+            conn.close()
+    _db_found[fqn] = None
+    return None
+
+
 def pg_connect(fqn=None):
     """A read-only connection to the database that holds `fqn`
     (psycopg2, or pg8000 where Windows blocks psycopg2's DLL; see pgdb.py).
@@ -165,11 +208,20 @@ def pg_connect(fqn=None):
     pg = pg_target(fqn)
     if not pg["password"]:
         raise HTTPException(500, "PG_PASSWORD is not set on this service.")
+    if fqn and _db_found.get(fqn):
+        pg = dict(pg, dbname=_db_found[fqn])
     try:
         return pgdb.connect(pg, readonly=True, timeout=20)
     except ImportError:
         raise HTTPException(500, "No PostgreSQL driver could be loaded. Run: pip install pg8000")
     except Exception as first:
+        if fqn and "does not exist" in str(first) and "database" in str(first):
+            db = _find_database(pg, fqn)
+            if db:
+                return pgdb.connect(dict(pg, dbname=db), readonly=True, timeout=20)
+            raise HTTPException(404, f"The database \"{pg['dbname']}\" named in the catalogue for {fqn} does not "
+                                     "exist on this PostgreSQL, and no other database has this table. Set "
+                                     "PG_DB_<SERVICE> in run_all.bat to the database that holds it.")
         tried, last = {(pg["host"], int(pg["port"]))}, first
         for host, port in ((PG["host"], PG["port"]), (PG["host"], pg["port"]), ("localhost", pg["port"])):
             if (host, int(port)) in tried:
@@ -246,6 +298,23 @@ def _open_layer(table):
 app = FastAPI(title="GeoHub Data Access", version="1.0.0",
               description="Request access to a catalogued dataset, and read it "
                           "with a token once a GeoHub member has approved you.")
+
+
+# An unexpected error (a bug, a layer that cannot be read) must still answer the portal in words.
+# Without this the server drops the connection without CORS headers and the browser can only say
+# "Failed to fetch". Registered before CORSMiddleware, so CORS wraps this answer too.
+@app.middleware("http")
+async def _explain_errors(request, call_next):
+    try:
+        return await call_next(request)
+    except Exception as e:                                  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": f"The data server could not prepare this ({type(e).__name__}: {e}). "
+                                       "The full error is in the 'data access 8030' window."}, status_code=500)
+
+
 app.add_middleware(CORSMiddleware,
                    allow_origins=[o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()],
                    allow_methods=["GET", "POST"], allow_headers=["*"])
@@ -430,6 +499,13 @@ def store_label():
     if cfg is None:
         return str(STORE.resolve())
     return f"PostgreSQL {cfg.get('host')}:{cfg.get('port')}/{cfg.get('dbname')} (table data_access_requests)"
+
+
+def token_covers(req, fqn):
+    """A data request (Request data) can cover several datasets; an API token covers one."""
+    allowed = req.get("datasets") or [req["dataset"]]
+    if fqn not in allowed:
+        raise HTTPException(403, f"That token is for {', '.join(allowed)}, not {fqn}.")
 
 
 def find_token(token):
@@ -715,6 +791,17 @@ def list_requests(status: str = None):
     return {"requests": rows, "pending": sum(1 for r in db["requests"] if r["status"] == "pending")}
 
 
+def data_kinds(fqns):
+    """{fqn: "raster" | "other"}: the emails show image (GeoTIFF) links for an image."""
+    out = {}
+    for f in fqns:
+        try:
+            out[f] = "raster" if dataset_package.is_raster(om_table(f)) else "other"
+        except Exception:                        # OM down: the email just shows the usual links
+            out[f] = "other"
+    return out
+
+
 @app.post("/access/requests/{rid}/approve")
 def approve(rid: str, body: dict = Body(default={})):
     db = load()
@@ -749,6 +836,7 @@ def approve(rid: str, body: dict = Body(default={})):
             if r.get("kind") == "package":
                 days = PACKAGE_DAYS                      # data requests always last 30 days
             r["expires"] = time.time() + days * 86400 if days else None
+            r["dataKinds"] = data_kinds(r.get("datasets") or ([r["dataset"]] if r.get("dataset") else []))
             save(db)
             mailed = mailer.package_approved(r, days) if r.get("kind") == "package" else mailer.approved(r, days)
             return {"token": r["token"], "emailed": mailed, "expires_in_days": days, "email": r["email"],
@@ -947,14 +1035,17 @@ def _exported_features(table_name):
     return hit[1]
 
 
-def _postgis_features(table_name, limit):
-    conn = pg_connect()          # read-only; psycopg2 or pg8000 (pgdb.py)
+def _postgis_features(table_name, limit, fqn=None):
+    # the table's own database and schema (service.database.schema.table), like the rows and
+    # the internal map; before, the default database (PG_DB) was always used
+    conn = pg_connect(fqn)       # read-only; psycopg2 or pg8000 (pgdb.py)
+    schema = schema_of(fqn) if fqn else "public"
     cur = conn.cursor()
     try:
         cur.execute("SET statement_timeout = 30000")
         cur.execute("""SELECT column_name, udt_name FROM information_schema.columns
-                       WHERE table_schema='public' AND table_name=%s ORDER BY ordinal_position""",
-                    (table_name,))
+                       WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position""",
+                    (schema, table_name))
         cols = cur.fetchall()
         geo = next((c for c, t in cols if t in ("geometry", "geography")), None)
         if not geo:
@@ -965,10 +1056,10 @@ def _postgis_features(table_name, limit):
         cur.execute(
             f"SELECT ST_AsGeoJSON(CASE WHEN ST_SRID({g}) IN (0, 4326) THEN {g} "
             f"ELSE ST_Transform({g}, 4326) END, 6){', ' + quoted if quoted else ''} "
-            f'FROM public."{table_name}" WHERE "{geo}" IS NOT NULL LIMIT %s', (limit,))
+            f'FROM "{schema}"."{table_name}" WHERE "{geo}" IS NOT NULL LIMIT %s', (limit,))
         feats = [{"type": "Feature", "geometry": json.loads(r[0]) if r[0] else None,
                   "properties": dict(zip(attrs, r[1:]))} for r in cur.fetchall()]
-        cur.execute(f'SELECT count(*) FROM public."{table_name}" WHERE "{geo}" IS NOT NULL')
+        cur.execute(f'SELECT count(*) FROM "{schema}"."{table_name}" WHERE "{geo}" IS NOT NULL')
         total = cur.fetchone()[0]
     finally:
         cur.close()
@@ -1003,7 +1094,7 @@ def read_geojson(table, limit, round_to=None, fields=None):
         if exported is not None:
             feats, total = exported[:limit], len(exported)
         elif os.environ.get("PG_ENABLED", "1") != "0" and PG["password"]:
-            feats, total = _postgis_features(table["name"], limit)
+            feats, total = _postgis_features(table["name"], limit, table.get("fullyQualifiedName"))
         else:
             raise HTTPException(503, f"The map layer of {table['name']} is not available on this server yet. "
                                      "Ask a GeoHub admin to export it (export_layers.py).")
@@ -1080,8 +1171,7 @@ def download(fqn: str, token: str = Query(...)):
 def download_geojson(fqn: str, token: str = Query(...)):
     """The layer with its geometry, for GIS software (QGIS, ArcGIS Pro, geopandas)."""
     db, req = find_token(token)
-    if req["dataset"] != fqn:
-        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    token_covers(req, fqn)
     feats, total = read_geojson(om_table(fqn), MAX_ROWS)
     log_use(db, req, f"/data/{fqn}/download.geojson", len(feats))
     body = json.dumps({"type": "FeatureCollection", "features": feats}, default=str)
@@ -1104,8 +1194,7 @@ builtin_format = dataset_package.builtin_format
 def download_zip(fqn: str, token: str = Query(...)):
     """The dataset in its built-in format, its metadata (JSON) and a README.md, zipped."""
     db, req = find_token(token)
-    if req["dataset"] != fqn:
-        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    token_covers(req, fqn)
     table = om_table(fqn)
     fmt, note = builtin_format(table), None
     if fmt == "geojson":
@@ -1134,8 +1223,7 @@ def download_zip(fqn: str, token: str = Query(...)):
 def download_formats(fqn: str, token: str = Query(...)):
     """The formats this dataset can be downloaded in (depends on vector / table / raster)."""
     _, req = find_token(token)
-    if req["dataset"] != fqn:
-        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    token_covers(req, fqn)
     table = om_table(fqn)
     return {"kind": dataset_package.dataset_kind(table), "native": dataset_package.native_format(table),
             "formats": dataset_package.format_menu(table)}
@@ -1145,8 +1233,7 @@ def download_formats(fqn: str, token: str = Query(...)):
 def download_as(fqn: str, fmt: str, token: str = Query(...)):
     """<name>_<fmt>.zip: the data in format fmt + <name>_metadata.json + README.md."""
     db, req = find_token(token)
-    if req["dataset"] != fqn:
-        raise HTTPException(403, f"That token is for {req['dataset']}, not {fqn}.")
+    token_covers(req, fqn)
     fmt = fmt.lower().removesuffix(".zip")
     table = om_table(fqn)
     menu = {f["id"]: f for f in dataset_package.format_menu(table)}
@@ -1408,6 +1495,8 @@ def resend(rid: str):
     for r in load()["requests"]:
         if r["id"] == rid:
             if r["status"] == "approved" and r.get("token"):
+                if not r.get("dataKinds"):          # requests approved before images had their own links
+                    r = dict(r, dataKinds=data_kinds(r.get("datasets") or ([r["dataset"]] if r.get("dataset") else [])))
                 if r.get("kind") == "package":
                     return {"emailed": mailer.package_approved(r, None)}
                 return {"emailed": mailer.approved(r, None)}

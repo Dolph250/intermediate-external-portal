@@ -7,6 +7,7 @@ import MapModal from '../components/MapModalLazy'
 import DescriptionBlocks from '../components/DescriptionBlocks'
 import MetadataTab from '../components/MetadataTab'
 import { useCatalogue } from '../context/CatalogueContext'
+import { useAuth } from '../context/AuthContext'
 import { themeOf } from '../data/themes'
 import { countView, getDataset } from '../services/api'
 import { datasetPath, fmtDateTime, fmtNumber, visitorId, copyText } from '../services/format'
@@ -36,6 +37,32 @@ export default function DatasetDetailPage() {
   const [showMap, setShowMap] = useState(false)
   // the dataset as the server sent it, and the catalogue export it was combined with
   const base = useRef<{ fqn: string; raw: any; at?: string } | null>(null)
+
+  const { user, ready } = useAuth()
+
+  // Links in the access emails carry ?signin=1: sign in first (then come straight back
+  // here, on the same tab), or, when already signed in, just open the page.
+  useEffect(() => {
+    if (params.get('signin') !== '1' || !ready) return
+    const rest = new URLSearchParams(params); rest.delete('signin')
+    if (!user) {
+      const back = `${datasetPath(fqn)}${rest.toString() ? `?${rest}` : ''}`
+      navigate(`/signin?next=${encodeURIComponent(back)}`, { replace: true })
+    } else setParams(rest, { replace: true })
+  }, [params, ready, user]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Arriving on "Get the data" (from an email or after signing in): show it, not the page top.
+  useEffect(() => {
+    if (d && params.get('tab') === 'data' && params.get('signin') !== '1') {
+      setTimeout(() => document.querySelector('.detail-tabs')?.scrollIntoView({ behavior: 'smooth' }), 200)
+    }
+  }, [d?.fqn]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // API access: the Download sub-tab, scrolled to the code (Python, curl, R, JavaScript)
+  const openApi = () => {
+    setParams({ tab: 'data', view: 'download', focus: 'code' }, { replace: true })
+    setTimeout(() => (document.getElementById('api-code') || document.querySelector('.detail-tabs'))?.scrollIntoView({ behavior: 'smooth' }), 150)
+  }
 
   useEffect(() => {                       // translate an old ?tab= link once
     const old = OLD_TABS[params.get('tab')]
@@ -113,7 +140,7 @@ export default function DatasetDetailPage() {
         </div>
         <div className="detail-actions">
           {d.hasMap && <button className="btn btn-outline" onClick={() => setShowMap(true)}><Icon name="pin" size={16} /> View map</button>}
-          <button className="btn btn-primary" onClick={() => { setTab('data', 'download'); document.querySelector('.detail-tabs')?.scrollIntoView({ behavior: 'smooth' }) }}>
+          <button className="btn btn-primary" onClick={openApi}>
             <Icon name="download" size={16} /> API access</button>
         </div>
         <ShareButtons fqn={d.fqn} title={d.title} onShared={(shares) => { setD((cur) => ({ ...cur, shares })); update(fqn, { shares }) }} />
@@ -156,7 +183,6 @@ function Overview({ d }: { d?: any; children?: any }) {
           <div><dt>Classification</dt><dd title={`From the ${d.access.source}`}>{d.access.classification}</dd></div>
         )}
         <div><dt>Access</dt><dd>{d.restricted ? 'Named approval required' : 'Free, after a short request'}</dd></div>
-        <div><dt>Identifier</dt><dd><code>{d.fqn}</code></dd></div>
       </dl>
       <Citation d={d} />
     </div>

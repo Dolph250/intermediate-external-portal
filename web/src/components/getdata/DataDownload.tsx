@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import Icon from '../Icon'
 import CodeSnippets from '../CodeSnippets'
 import { useAuth } from '../../context/AuthContext'
 import { getMyAccess, requestAccess } from '../../services/api'
+import { accessFor } from '../../services/myAccess'
 import { datasetKind, downloadDatasetAs, formatsFor, type DownloadProgress } from './zipDownload'
 import { SkelLines } from '../Skeleton'
 
@@ -92,8 +93,17 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
   const [progress, setProgress] = useState<DownloadProgress | null>(null)
   const [started, setStarted] = useState(0)
 
-  const load = () => getMyAccess().then((r) => setMine(r.requests.find((x) => x.dataset === d.fqn) || false)).catch(() => setMine(false))
+  const [params] = useSearchParams()
+  const focus = params.get('focus')             // 'code': came from "API access" (page button or email)
+  const load = () => getMyAccess().then((r) => setMine(accessFor(r.requests, d.fqn) || false)).catch(() => setMine(false))
   useEffect(() => { load() }, [d.fqn])
+
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  useEffect(() => {
+    if (focus === 'code' && mine && mine.token) {
+      setTimeout(() => document.getElementById('api-code')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250)
+    }
+  }, [focus, mine])
 
   if (mine === null) return <SkelLines n={3} />
 
@@ -157,7 +167,8 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
             <Icon name="columns" size={17} /> Open in Jupyter
           </Link>
         </div>
-        <h3 className="snippets-title">Or load it in code</h3>
+        <h3 className="snippets-title" id="api-code">API access: load it in code</h3>
+        <p className="muted small">Python, curl, R and JavaScript, with your token already filled in.</p>
         <CodeSnippets fqn={d.fqn} token={mine.token} />
         <p className="muted small">All your tokens are in <Link to="/profile?tab=access">My data access</Link>.</p>
       </>
@@ -173,7 +184,9 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
     if (!form.purposes.length) return setErr('Choose at least one purpose.')
     setBusy(true)
     try {
-      const r = await requestAccess({ fqn: d.fqn, ...form })
+      // portalUrl: the approval email's buttons open this dataset on the portal
+      const portalUrl = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}`
+      const r = await requestAccess({ fqn: d.fqn, ...form, portalUrl })
       // public datasets are approved at once by the server; restricted ones wait for a data steward
       setMsg(r.status === 'approved' ? 'Access granted. Your download and token are below, and were emailed to you.'
                                      : 'Request sent. This dataset is restricted, so an RSA data steward reviews it; you will get an email.')

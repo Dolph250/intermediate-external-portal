@@ -24,6 +24,7 @@ import csv
 import io
 import json
 import os
+import sys
 import re
 import sqlite3
 import struct
@@ -74,6 +75,14 @@ PUBLIC_TABLE_PROPERTIES = {
     "dataqualityNotes", "dataQualityNotes", "qualityNotes", "agolMetadataStandard", "agolCreated", "agolModified",
 } | {p.strip() for p in os.environ.get("PUBLIC_EXTRA_PROPERTIES", "").split(",") if p.strip()}
 
+
+def source_label(service):
+    """The source system as the public sees it: internal database names get the RSA name
+    (rsadb -> RSA GeoHub). More pairs: set PUBLIC_SOURCE_NAMES=rsadb=RSA GeoHub;other=Other name"""
+    name = (service or {}).get("displayName") or (service or {}).get("name")
+    pairs = dict(p.split("=", 1) for p in os.environ.get("PUBLIC_SOURCE_NAMES", "rsadb=RSA GeoHub;RSA_GeoHub_Enterprise=RSA GeoHub Enterprise;geohub_enterprise=RSA GeoHub Enterprise").split(";") if "=" in p)
+    pairs = {k.strip().lower(): v.strip() for k, v in pairs.items()}
+    return pairs.get(str(name or "").lower(), name)
 
 def public_properties(ext, allow_list=True):
     """Custom properties safe to hand out. allow_list (tables): only PUBLIC_TABLE_PROPERTIES;
@@ -171,8 +180,29 @@ FORMATS_BY_KIND = {
 }
 
 
+_asking = set()
+
+
+def map_kind(table):
+    """'raster' / 'vector' / 'table' as the internal portal's map says (map_routes.py), or None
+    when that code is not here or ArcGIS could not be asked (then nothing is remembered)."""
+    fqn = table.get("fullyQualifiedName")
+    if not fqn or fqn in _asking:                   # map_info itself asks is_raster: no loop
+        return None
+    _asking.add(fqn)
+    try:
+        import map_routes
+        return map_routes.map_info(fqn).get("kind")
+    except Exception as e:                          # noqa: BLE001
+        print(f"[kind] the map could not tell what {fqn} is: {getattr(e, 'detail', e)}", file=sys.stderr)
+        return None
+    finally:
+        _asking.discard(fqn)
+
+
 def is_raster(table):
-    """A raster / imagery dataset: tagged DataType.Raster, a PostGIS raster column, or a raster file."""
+    """A raster / imagery dataset: tagged DataType.Raster, a PostGIS raster column, a raster file,
+    or an ArcGIS image (image service, imagery layer, raster layer)."""
     tags = {t.get("tagFQN") for t in table.get("tags") or []}
     if "DataType.Raster" in tags:
         return True
@@ -184,8 +214,17 @@ def is_raster(table):
         return True
     try:
         import data_package
+        # ArcGIS: agolKind / agolGeometryType = raster, an /ImageServer address, or (not recorded)
+        # ArcGIS itself says the layer is an image
         if data_package.ext_says_raster(ext):
             return True
+        if ext.get("agolItemId"):
+            # The internal portal's own answer (map_routes.map_info, "View map"): the same rule
+            # everywhere, so the dataset page, Visualize and the download always agree.
+            said = map_kind(table)
+            if said is not None:
+                return said == "raster"
+            return data_package.is_agol_raster(table)       # map code not available: ask ArcGIS here
     except ImportError:
         pass
     try:
@@ -369,7 +408,7 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
         # teams only: a person's name is not handed out with the data
         "owners": [o.get("displayName") or o.get("name") for o in table.get("owners") or [] if o.get("type", "team") == "team"],
         "publisher": PUBLISHER,
-        "source": service.get("displayName") or service.get("name"),
+        "source": source_label(service),
         "tableType": table.get("tableType"),
         "lastUpdated": _iso(table["updatedAt"] / 1000) if table.get("updatedAt") else None,
         "landingPage": f"{PORTAL_URL.rstrip('/')}/datasets/{table.get('fullyQualifiedName')}" if PORTAL_URL else None,

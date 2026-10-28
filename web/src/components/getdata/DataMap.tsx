@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import Icon from '../Icon'
-import { getMapLayer, getSample, rasterUrl } from '../../services/api'
+import { geoImageUrl, geoInfoUrl, geoTileTemplate, getMapLayer, getSample, rasterUrl } from '../../services/api'
 import { secureFetch } from '../../store/baseQuery'
 import { datasetKind } from './zipDownload'
 import type { RasterSource, RasterStyle, Rendered } from './gis'
@@ -68,6 +68,13 @@ function pointsFromSample(sample) {
   return { type: 'FeatureCollection', features, fields, total: features.length, truncated: false, fromSample: true }
 }
 
+// What /geo/map/info says about an image (map_routes.py, as on the internal portal)
+interface GeoInfo {
+  fqn: string; kind: string; service?: 'image' | 'map' | 'postgis'; extent?: number[] | null
+  bands: { index: number; name: string }[]; defaultBands: number[]; presets: { label: string; bands: number[] }[]
+  canChooseBands: boolean; note?: string; sourceLabel?: string
+}
+
 // One entry in the Contents pane
 interface Layer {
   id: string
@@ -80,6 +87,9 @@ interface Layer {
   count?: number
   geomTypes?: string
   src?: RasterSource
+  geo?: GeoInfo                  // drawn by the server (internal portal's method): bands, stretch
+  bands?: number[]
+  stretch?: string
   style?: RasterStyle
   legend?: Rendered['legend']
 }
@@ -100,6 +110,7 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
   const [basemap, setBasemap] = useState(() => (BASEMAPS[saved()] ? saved() : 'imagery'))
   const [showLabels, setShowLabels] = useState(true)
   const kind = datasetKind(d)
+  const bounds = useRef(new Map<string, L.LatLngBounds>())   // layers without getBounds (tiles)
 
   const setLayers = (fn: (l: Layer[]) => Layer[]) => {
     setLayersState((prev) => { const next = fn(prev); layersRef.current = next; return next })
@@ -149,6 +160,23 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     if (kind === 'raster') {
       (async () => {
         try {
+          // 1. the internal portal's method: the server draws the image (tiles / one picture)
+          const gi = await secureFetch(geoInfoUrl(d.fqn))
+          if (gi.ok) {
+            const g: GeoInfo = await gi.json()
+            if (!live) return
+            if (g.kind === 'raster') {
+              await addGeoRaster('dataset', d.title, g, g.defaultBands?.length ? g.defaultBands : [1], 'percent')
+              setInfo({ geo: g }); setStatus('ready')
+              fitTo(['dataset'])
+              return
+            }
+          } else if (gi.status !== 404) {
+            let msg = `The image could not be loaded (${gi.status}).`
+            try { const j = await gi.json(); if (typeof j.detail === 'string') msg = j.detail } catch {}
+            throw new Error(msg)
+          }
+          // 2. older server: a light GeoTIFF read in the browser
           const r = await secureFetch(rasterUrl(d.fqn))
           if (!r.ok) {
             let msg = `The image could not be loaded (${r.status}).`, detail = null
@@ -174,12 +202,25 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
       addVector('dataset', d.title, fc, 'dataset', '#009DD7', fc.fields)
       setInfo(fc); setStatus('ready'); fitTo(['dataset'])
     }
+    // Nothing to draw as features: ask the map (internal portal's method) whether it is an image
+    const asImage = async () => {
+      try {
+        const gi = await secureFetch(geoInfoUrl(d.fqn))
+        if (!gi.ok) return false
+        const g: GeoInfo = await gi.json()
+        if (!live || g.kind !== 'raster') return false
+        await addGeoRaster('dataset', d.title, g, g.defaultBands?.length ? g.defaultBands : [1], 'percent')
+        setInfo({ geo: g }); setStatus('ready'); fitTo(['dataset'])
+        return true
+      } catch { return false }
+    }
     const fallback = (why) => getSample(d.fqn)
       .then((s) => pointsFromSample(s))
       .catch(() => null)
-      .then((fc) => {
+      .then(async (fc) => {
         if (!live) return
         if (fc && fc.features.length) show(fc)
+        else if (await asImage()) return
         else if (why) { setErr(why); setStatus('error') }
         else setStatus('empty')
       })
@@ -228,6 +269,45 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     setLayers((ls) => [entry, ...ls.filter((l) => l.id !== id)])
   }
 
+  // An image drawn by the server, as on the internal portal: ArcGIS images as 256 px tiles (only
+  // the visible ones are asked for, the browser keeps them), PostGIS images as one picture.
+  async function addGeoRaster(id: string, name: string, g: GeoInfo, bands: number[], stretch: string, opacity = 1) {
+    const m = map.current
+    if (!m) return
+    const e = g.extent
+    const box = e && e.length === 4 ? L.latLngBounds([e[1], e[0]], [e[3], e[2]]) : null
+    let lyr: any
+    if (g.service === 'postgis') {
+      const r = await secureFetch(geoImageUrl(g.fqn, bands, stretch))
+      if (!r.ok) {
+        let msg = `The image could not be drawn (${r.status}).`
+        try { const j = await r.json(); if (typeof j.detail === 'string') msg = j.detail } catch {}
+        throw new Error(msg)
+      }
+      const h = (r.headers.get('X-Image-Bounds') || '').split(',').map(Number)
+      const b = h.length === 4 && h.every(Number.isFinite) ? L.latLngBounds([h[1], h[0]], [h[3], h[2]]) : box
+      if (!b) throw new Error('the image came without its location')
+      lyr = L.imageOverlay(URL.createObjectURL(await r.blob()), b, { pane: 'rasters', opacity, interactive: false })
+      bounds.current.set(id, b)
+    } else {
+      lyr = L.tileLayer(geoTileTemplate(g.fqn, bands, stretch), {
+        pane: 'rasters', opacity, maxZoom: 20, maxNativeZoom: 20, keepBuffer: 4, updateWhenZooming: false,
+        ...(box ? { bounds: box.pad(0.05) } : {}),
+      } as any)
+      if (box) bounds.current.set(id, box)
+    }
+    removeLayer(id)
+    lyr.addTo(m)
+    objs.current.set(id, lyr)
+    const entry: Layer = { id, name, kind: 'raster', origin: 'dataset', visible: true, opacity, geo: g, bands, stretch }
+    setLayers((ls) => [entry, ...ls.filter((l) => l.id !== id)])
+  }
+
+  async function setGeoBands(l: Layer, bands: number[], stretch: string) {
+    try { await addGeoRaster(l.id, l.name, l.geo, bands, stretch, l.opacity) }
+    catch (e) { setErr(e.message); setStatus('error') }
+  }
+
   function removeLayer(id: string) {
     const o = objs.current.get(id)
     if (o && map.current) map.current.removeLayer(o)
@@ -269,7 +349,7 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     let b: L.LatLngBounds = null
     for (const l of layersRefOr(ids)) {
       const o = objs.current.get(l)
-      const lb = o?.getBounds?.()
+      const lb = bounds.current.get(l) || o?.getBounds?.()
       if (lb?.isValid()) b = b ? b.extend(lb) : L.latLngBounds(lb.getSouthWest(), lb.getNorthEast())
     }
     if (b?.isValid()) m.fitBounds(b, { padding: [24, 24], maxZoom: 15 })
@@ -336,7 +416,10 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
                     <span>{l.name}</span>
                     <span className="muted small">
                       This dataset ·{' '}
-                      {l.kind === 'raster' ? `${l.src.bands.length} band${l.src.bands.length > 1 ? 's' : ''}` : `${(l.count || 0).toLocaleString()} features`}
+                      {l.kind === 'raster'
+                        ? (l.src ? `${l.src.bands.length} band${l.src.bands.length > 1 ? 's' : ''}`
+                          : `Image${l.geo?.bands?.length ? ` · ${l.geo.bands.length} band${l.geo.bands.length > 1 ? 's' : ''}` : ''}`)
+                        : `${(l.count || 0).toLocaleString()} features`}
                     </span>
                   </button>
                   <button type="button" className="icon-btn" title="Zoom to layer" aria-label={`Zoom to ${l.name}`} onClick={() => fitTo([l.id])}><Icon name="zoomin" size={17} /></button>
@@ -355,7 +438,8 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
                         {l.geomTypes && <p className="small muted">Geometry: {l.geomTypes}</p>}
                       </>
                     )}
-                    {l.kind === 'raster' && <Symbology l={l} onChange={(p) => setStyle(l, p)} />}
+                    {l.kind === 'raster' && l.src && <Symbology l={l} onChange={(p) => setStyle(l, p)} />}
+                    {l.kind === 'raster' && l.geo && <GeoBands l={l} onChange={(b, s) => setGeoBands(l, b, s)} />}
                   </div>
                 )}
               </li>
@@ -383,7 +467,13 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
           Download the GeoTIFF for the full image.
         </p>
       )}
-      {status === 'ready' && !src && ds && (
+      {status === 'ready' && info?.geo && (
+        <p className="muted small">
+          {info.geo.note || 'The image is drawn by the server, as on the internal portal.'} Open the layer in the Layers
+          panel to change its bands and stretch. Download the GeoTIFF for the full image.
+        </p>
+      )}
+      {status === 'ready' && !src && !info?.geo && ds && (
         <p className="muted small">
           {info.fromSample
             ? `Showing ${n.toLocaleString()} sample rows placed by their coordinates. Download the dataset for all of them.`
@@ -471,6 +561,61 @@ function Symbology({ l, onChange }: { l: Layer; onChange: (p: Partial<RasterStyl
         Map preview {src.fullWidth.toLocaleString()} × {src.fullHeight.toLocaleString()} px · {src.crsLabel}
         {src.noData !== null ? ` · no data ${src.noData}` : ''}
       </p>
+    </>
+  )
+}
+
+// Bands and stretch of an image drawn by the server (as on the internal portal)
+function GeoBands({ l, onChange }: { l: Layer; onChange: (bands: number[], stretch: string) => void }) {
+  const g = l.geo
+  if (!g.canChooseBands || !g.bands?.length) {
+    return <p className="small muted">{g.note || 'This image is drawn as published; its bands cannot be chosen.'}</p>
+  }
+  const bands = l.bands || g.defaultBands || [1]
+  const rgb = bands.length >= 3
+  const pick = (value: number, set: (n: number) => void, label: string) => (
+    <label className="gis-field">{label}
+      <select value={value} onChange={(e) => set(Number(e.target.value))}>
+        {g.bands.map((b) => <option key={b.index} value={b.index}>{b.name}</option>)}
+      </select>
+    </label>
+  )
+  return (
+    <>
+      {g.presets?.length > 0 && (
+        <label className="gis-field">Bands
+          <select value={g.presets.findIndex((p) => p.bands.join(',') === bands.join(','))}
+                  onChange={(e) => { const p = g.presets[Number(e.target.value)]; if (p) onChange(p.bands, l.stretch) }}>
+            <option value={-1}>Custom</option>
+            {g.presets.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+          </select>
+        </label>
+      )}
+      {g.bands.length >= 3 && (
+        <label className="gis-field">Show as
+          <select value={rgb ? 'rgb' : 'single'}
+                  onChange={(e) => onChange(e.target.value === 'rgb' ? (g.defaultBands?.length >= 3 ? g.defaultBands : [1, 2, 3]) : [bands[0]], l.stretch)}>
+            <option value="rgb">RGB composite</option>
+            <option value="single">One band (grey)</option>
+          </select>
+        </label>
+      )}
+      {rgb ? (
+        <>
+          {pick(bands[0], (n) => onChange([n, bands[1], bands[2]], l.stretch), 'Red')}
+          {pick(bands[1], (n) => onChange([bands[0], n, bands[2]], l.stretch), 'Green')}
+          {pick(bands[2], (n) => onChange([bands[0], bands[1], n], l.stretch), 'Blue')}
+        </>
+      ) : g.bands.length > 1 && pick(bands[0], (n) => onChange([n], l.stretch), 'Band')}
+      <label className="gis-field">Stretch
+        <select value={l.stretch} onChange={(e) => onChange(bands, e.target.value)}>
+          <option value="percent">Percent clip</option>
+          <option value="stddev">Standard deviation</option>
+          <option value="minmax">Minimum – maximum</option>
+          <option value="none">None</option>
+        </select>
+      </label>
+      {g.sourceLabel && <p className="small muted">From {g.sourceLabel}</p>}
     </>
   )
 }
