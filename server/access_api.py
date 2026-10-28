@@ -47,6 +47,7 @@ import csv
 import io
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -749,6 +750,8 @@ def approve(rid: str, body: dict = Body(default={})):
             r["dataKinds"] = data_kinds(r.get("datasets") or ([r["dataset"]] if r.get("dataset") else []))
             save(db)
             mailed = mailer.package_approved(r, days) if r.get("kind") == "package" else mailer.approved(r, days)
+            print(f"[access] approved {rid} ({r['email']}): email {'sent' if (mailed or {}).get('sent') else 'NOT sent'}",
+                  file=sys.stderr)
             return {"token": r["token"], "emailed": mailed, "expires_in_days": days, "email": r["email"],
                     "message": "Send this token to the requester. It is shown once here, "
                                "but stays in the request store."}
@@ -772,8 +775,10 @@ def revoke(rid: str, body: dict = Body(default={})):
                 r["decisionReason"] = r["revokeReason"]
             r["decidedBy"], r["decidedAt"] = r["revokedBy"], r["revoked"]
             save(db)
-            mailer.package_revoked(r) if r.get("kind") == "package" else mailer.revoked(r)
-            return {"revoked": rid}
+            mailed = mailer.package_revoked(r) if r.get("kind") == "package" else mailer.revoked(r)
+            print(f"[access] revoked {rid} ({r['email']}): email {'sent' if (mailed or {}).get('sent') else 'NOT sent'}",
+                  file=sys.stderr)
+            return {"revoked": rid, "emailed": mailed}
     raise HTTPException(404, "No such request.")
 
 
@@ -855,6 +860,30 @@ def read_postgis(table_name, limit, offset, schema="public", fqn=None):
     finally:
         conn.close()
     return cols, rows, total
+
+
+def column_map(catalogue_names, source_names):
+    """{source column -> catalogue column}. The names in the catalogue do not always match the
+    data exactly: another case (School_Nam / school_nam), other separators (school name /
+    school_name), or a shapefile's 10-letter cut (school_nam for school_name). Each source
+    column is matched once, exact names first."""
+    norm = lambda n: re.sub(r"[^a-z0-9]", "", str(n).lower())        # noqa: E731
+    out, used = {}, set()
+    rules = (lambda c, s: c == s,
+             lambda c, s: c.lower() == s.lower(),
+             lambda c, s: norm(c) == norm(s),
+             # a shapefile cuts field names to 10 letters: the catalogue may hold the cut name
+             lambda c, s: len(c) == 10 and norm(s).startswith(norm(c)) and len(norm(s)) > len(norm(c)),
+             lambda c, s: len(s) == 10 and norm(c).startswith(norm(s)) and len(norm(c)) > len(norm(s)))
+    for rule in rules:
+        for c in catalogue_names:
+            if c in out.values():
+                continue
+            hits = [s for s in source_names if s not in used and rule(c, s)]
+            if len(hits) == 1:                                 # only a single, sure match
+                out[hits[0]] = c
+                used.add(hits[0])
+    return out
 
 
 def read_agol(table, limit, offset):
@@ -1311,7 +1340,10 @@ def decline(rid: str, body: dict = Body(default={})):
             r["decision"], r["decisionReason"] = "declined", reason
             r["decidedBy"], r["decidedAt"] = r["declinedBy"], r["declined"]
             save(db)
-            return {"declined": rid, "emailed": mailer.declined(r)}
+            mailed = mailer.declined(r)
+            print(f"[access] declined {rid} ({r['email']}): email {'sent' if (mailed or {}).get('sent') else 'NOT sent'}",
+                  file=sys.stderr)
+            return {"declined": rid, "emailed": mailed}
     raise HTTPException(404, "No such request.")
 
 
