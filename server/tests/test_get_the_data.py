@@ -39,6 +39,8 @@ def apps(tmp_path, monkeypatch):
     monkeypatch.setattr(access_api, "om_table", lambda fqn: TABLE)
     row = {"fqn": FQN, "restricted": False}
     monkeypatch.setattr(public_api, "find", lambda fqn: row)
+    monkeypatch.setattr(public_api, "REQUIRE_APPROVAL", False)   # these tests are about data, not visibility
+    monkeypatch.setattr(access_api, "COLUMN_RULE", "off")        # (untagged sample columns)
     return TestClient(public_api.app), TestClient(access_api.app), row, access_api, monkeypatch
 
 

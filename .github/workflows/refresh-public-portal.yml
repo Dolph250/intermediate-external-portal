@@ -1,0 +1,92 @@
+# Keeps the public data portal in step with the GeoHub catalogue (OpenMetadata / Collate).
+#
+# Every 15 minutes (and on demand, and after a push to web/) it:
+#   1. reads the catalogue with web/scripts/export-metadata.mjs: the datasets set to Public, their
+#      table- and column-level custom properties (Units ...) and their Public columns;
+#   2. if anything changed since the published site, builds the portal and publishes it to GitHub Pages.
+# So a dataset a steward sets to Public appears on the portal, with its own "View More Metadata",
+# within about 15 minutes - nobody has to run anything.
+#
+# One-time setup (GitHub > this repository > Settings > Secrets and variables > Actions):
+#   Secrets:   OM_TOKEN       Collate / OpenMetadata token (a bot token is best)
+#              DEPLOY_TOKEN   GitHub token that may push to Dolph250/rsa-data-portal
+#                             (fine-grained, that repository only, Contents: Read and write)
+#   Variables (optional): OM_URL  (default: the RSA Collate), PUBLIC_COLUMN_RULE (strict | inherit)
+name: Refresh public portal
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"        # every 15 minutes
+  workflow_dispatch:               # "Run workflow" button in the Actions tab
+    inputs:
+      force:
+        description: "Publish even if nothing changed"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/refresh-public-portal.yml"]
+
+concurrency:
+  group: refresh-public-portal
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://dolph250.github.io/rsa-data-portal
+  PAGES_REPO: Dolph250/rsa-data-portal
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Read the catalogue (Public datasets and their custom properties)
+        env:
+          OM_TOKEN: ${{ secrets.OM_TOKEN }}
+          OM_URL: ${{ vars.OM_URL || 'https://wheelsgaming-com.free-1.getcollate.cloud/api/v1' }}
+          PUBLIC_COLUMN_RULE: ${{ vars.PUBLIC_COLUMN_RULE || 'strict' }}
+        run: |
+          if [ -z "$OM_TOKEN" ]; then echo "::error::Add the OM_TOKEN secret (Settings > Secrets and variables > Actions)"; exit 1; fi
+          npm run metadata
+
+      - name: Anything new since the published site?
+        id: diff
+        run: |
+          curl -fsSL "$SITE_URL/catalogue-metadata.json" -o /tmp/live.json || echo '{"datasets":{}}' > /tmp/live.json
+          node -e '
+            const fs = require("fs")
+            const a = JSON.parse(fs.readFileSync("/tmp/live.json", "utf8")).datasets || {}
+            const b = JSON.parse(fs.readFileSync("public/catalogue-metadata.json", "utf8")).datasets || {}
+            const same = JSON.stringify(a) === JSON.stringify(b)
+            const added = Object.keys(b).filter((k) => !a[k]), removed = Object.keys(a).filter((k) => !b[k])
+            console.log(same ? "No change in the public metadata." : `Changed. New public: ${added.join(", ") || "-"} | no longer public: ${removed.join(", ") || "-"}`)
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `changed=${same ? "false" : "true"}\n`)'
+
+      - name: Build
+        if: steps.diff.outputs.changed == 'true' || github.event_name == 'push' || inputs.force
+        run: npm run build && node scripts/spa404.mjs
+
+      - name: Publish to GitHub Pages
+        if: steps.diff.outputs.changed == 'true' || github.event_name == 'push' || inputs.force
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$DEPLOY_TOKEN" ]; then echo "::error::Add the DEPLOY_TOKEN secret (a token that may push to $PAGES_REPO)"; exit 1; fi
+          git config --global user.name "rsa-portal-bot"
+          git config --global user.email "rsa-portal-bot@users.noreply.github.com"
+          npx gh-pages -d dist --dotfiles -m "Refresh public metadata ($(date -u +%Y-%m-%dT%H:%MZ))" \
+            -r "https://x-access-token:${DEPLOY_TOKEN}@github.com/${PAGES_REPO}.git"

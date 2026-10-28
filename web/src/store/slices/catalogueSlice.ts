@@ -8,11 +8,15 @@ export interface CatalogueState { datasets: Dataset[]; stats: any; loading: bool
 /** quiet: refresh in the background without showing the loader */
 export type LoadOpts = { quiet?: boolean } | void
 import { getDatasets, getStats } from '../../services/api'
+import { isPublicDataset, loadSnapshot, statsFor } from '../../services/publicRule'
 import { themeKey } from '../../data/themes'
 
 export const loadCatalogue = createAsyncThunk<{ datasets: Dataset[]; stats: any }, LoadOpts>('catalogue/load', async () => {
-  const [d, s] = await Promise.all([getDatasets(), getStats().catch(() => null)])
-  return { datasets: (d.datasets || []).map((x: Dataset) => ({ ...x, theme: themeKey(x.theme) })), stats: s }
+  const [d, s, snap] = await Promise.all([getDatasets(), getStats().catch(() => null), loadSnapshot()])
+  // only datasets classified Public internally (see services/publicRule.ts)
+  const shown = (d.datasets || []).filter((x: any) => isPublicDataset(x, snap))
+    .map((x: Dataset) => ({ ...x, theme: themeKey(x.theme) }))
+  return { datasets: shown, stats: statsFor(shown, s) }
 })
 
 const catalogueSlice = createSlice({

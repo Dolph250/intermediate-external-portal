@@ -1,0 +1,25 @@
+RSA Geospatial Data Portal - how to run on this PC
+==================================================
+
+Quick start:   double-click START-PORTAL.bat   (or in a terminal: cd web  ->  npm run dev)
+Then open:     http://localhost:5180/rsa-data-portal/
+
+What happens when it starts
+- It reads the GeoHub catalogue (OpenMetadata / Collate) with the token in web\.env.metadata.local
+  and writes web\public\catalogue-metadata.json: the datasets set to Public, their custom
+  properties ("View More Metadata"), their Public columns with Unit, Tags and Glossary terms.
+- While it runs, the catalogue is read again every minute: a change in the GeoHub catalogue (a column's
+  Unit, a custom property, a tag, a dataset set to Public) appears on the open page within about a
+  minute, without reloading. Set METADATA_REFRESH_SECONDS=30 in web\.env.metadata.local to change it.
+- The public website (GitHub Pages) is refreshed the same way every 15 minutes by
+  .github\workflows\refresh-public-portal.yml (needs the OM_TOKEN and DEPLOY_TOKEN secrets on GitHub).
+- If server\run_public_api.bat is running (port 8040) the page uses it; otherwise the live server.
+
+Useful commands (in the web folder)
+  npm run metadata                      refresh the catalogue metadata now
+  npm run metadata -- --explain <name>  why one dataset / property / column is or is not shown
+  npm run deploy                        refresh metadata, build and publish the public website
+
+Keep private (never commit or share)
+  web\.env.metadata.local    your Collate token
+  server\run_public_api.bat  if you put a token or password in it
