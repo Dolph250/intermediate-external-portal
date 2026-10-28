@@ -487,13 +487,68 @@ def ext_says_raster(ext):
         v = (v[0] if v else "") if isinstance(v, list) else v
         if str(v or "").strip("[]'\" ").lower() == "raster":
             return True
+    # An ArcGIS image service (e.g. a satellite scene on GeoHub Enterprise) even when agolKind
+    # was never filled in: its address ends in /ImageServer (or /ImageServer/<n>).
+    url = (ext or {}).get("agolUrl")
+    url = (url[0] if url else "") if isinstance(url, list) else url
+    if re.search(r"/ImageServer(/\d+)?/?$", str(url or ""), re.I):
+        return True
     return False
 
 
 def is_agol_raster(table):
-    """An image catalogued from ArcGIS."""
+    """An image catalogued from ArcGIS: its custom properties say so, or (when they were never
+    filled in) ArcGIS itself says the layer is an image (asked once, then remembered)."""
     ext = table.get("extension") or {}
-    return bool(ext.get("agolItemId")) and ext_says_raster(ext)
+    if not ext.get("agolItemId"):
+        return False
+    return ext_says_raster(ext) or _arcgis_says_raster(table)
+
+
+_probe_cache = {}
+PROBE_SECONDS = int(os.environ.get("ARCGIS_KIND_CACHE_SECONDS", "3600"))
+
+
+def _arcgis_says_raster(table):
+    """Ask ArcGIS what the layer is, with the same rule as the internal portal's map
+    (map_routes.map_info): an image service (/ImageServer), an imagery item, a "Map Service"
+    item that is not a feature service (a map image layer of a raster), or a raster layer.
+    Any error (offline, no access) counts as "not an image"; the answer is remembered."""
+    ext = table.get("extension") or {}
+    first = lambda v: (v[0] if v else None) if isinstance(v, list) else v       # noqa: E731
+    item_id, url = first(ext.get("agolItemId")), str(first(ext.get("agolUrl")) or "").rstrip("/")
+    key = table.get("fullyQualifiedName") or item_id
+    hit = _probe_cache.get(key)
+    if hit and time.time() - hit[0] < PROBE_SECONDS:
+        return hit[1]
+    answer = False
+    try:
+        import requests
+        import arcgis_sources
+        src = arcgis_sources.for_table(table)
+        tok = arcgis_sources.token(src)
+        H = arcgis_sources.headers(src)
+
+        def get(u):
+            return requests.get(u, params={"f": "json", "token": tok}, headers=H, timeout=30).json() or {}
+
+        item = get(f"{src.base}/sharing/rest/content/items/{item_id}") if item_id else {}
+        itype = str(item.get("type") or "")
+        url = (item.get("url") or url or "").rstrip("/")
+        if re.search(r"/ImageServer(/\d+)?$", url, re.I) or re.search(r"image|imagery|raster|tiff", itype, re.I):
+            answer = True
+        elif itype == "Map Service" and not re.search(r"/FeatureServer", url, re.I):
+            answer = True                                  # internal portal: a map image layer = an image
+        elif url and not re.search(r"/FeatureServer", url, re.I):
+            lurl = f"{url}/{arcgis_sources.layer_of(table)}" if re.search(r"/MapServer$", url, re.I) else url
+            info = get(lurl)
+            answer = bool(re.search(r"raster|mosaic|esriImageService",
+                                    f"{info.get('type') or ''} {info.get('serviceDataType') or ''}", re.I))
+    except Exception as e:                                 # noqa: BLE001
+        print(f"[kind] could not ask ArcGIS about {key}: {e}", file=sys.stderr)
+        return False                                       # not remembered: asked again next time
+    _probe_cache[key] = (time.time(), answer)
+    return answer
 
 
 def _wgs84_box(item):
@@ -506,11 +561,12 @@ def _wgs84_box(item):
 
 def agol_raster(table, max_px=None):
     """A GeoTIFF of an image published on ArcGIS, read with the server's account for that
-    organisation (the token never leaves it).
+    organisation (the token never leaves it). Tried in this order, like the internal portal's map:
       image service      exportImage: the original pixel values and bands, in its own projection
+                         (also the image service published next to a map service, if there is one)
       map image layer    export: the image as drawn on ArcGIS (colours, not the pixel values)
-    At most max_px (default RASTER_EXPORT_MAX_PX, and the service's own limit) on the longest side."""
-    import requests
+    At most max_px (default RASTER_EXPORT_MAX_PX, and the service's own limit) on the longest side.
+    When every way fails, the error says what each one answered."""
     import arcgis_sources
     ext = table.get("extension") or {}
     item_id = ext.get("agolItemId")
@@ -521,23 +577,59 @@ def agol_raster(table, max_px=None):
     except arcgis_sources.SignInError as e:
         raise PackageError(str(e))
     H = arcgis_sources.headers(src)
-
-    def get(url, **p):
-        d = requests.get(url, params={"f": "json", "token": tok, **p}, headers=H, timeout=120).json()
-        if isinstance(d, dict) and d.get("error"):
-            raise PackageError(f"{src.label}: {d['error'].get('message') or 'error'}")
-        return d
-
-    item = get(f"{src.base}/sharing/rest/content/items/{item_id}")
+    item = _agol_json(f"{src.base}/sharing/rest/content/items/{item_id}", tok, H, src, "item")
     url = (item.get("url") or "").rstrip("/")
     if not url:
         raise PackageError("the ArcGIS item has no image service behind it")
     if arcgis_sources.for_url(url) is not src:
         raise PackageError(f"the image is published on another server ({url.split('/')[2]}); it cannot be read from here")
+    # .../MapServer/3 or .../ImageServer/0 -> the service itself (the layer number is kept for export)
+    m = re.match(r"(?i)^(.*/(?:MapServer|ImageServer))(?:/(\d+))?$", url)
+    service, lid = (m.group(1), m.group(2)) if m else (url, None)
+    tries = []
+    if service.lower().endswith("imageserver"):
+        tries.append(("image", service))
+    elif service.lower().endswith("mapserver"):
+        tries.append(("image", service[:-len("MapServer")] + "ImageServer"))     # published as both?
+        tries.append(("map", service))
+    else:
+        tries.append(("map", service))
+    problems = []
+    for mode, address in tries:
+        try:
+            return _agol_export(item, address, mode, lid, table, tok, H, src, max_px)
+        except PackageError as e:
+            problems.append(f"{'image service' if mode == 'image' else 'map image'} ({address.rsplit('/', 2)[-2]}): {e}")
+    raise PackageError("; ".join(problems))
+
+
+def _agol_json(url, tok, H, src, what, **params):
+    """GET an ArcGIS address as JSON; an ArcGIS error becomes a sentence with its details."""
+    import requests
+    try:
+        d = requests.get(url, params={"f": "json", "token": tok, **params}, headers=H, timeout=120).json()
+    except requests.RequestException as ex:
+        raise PackageError(f"{src.label} did not answer for the {what} ({type(ex).__name__})")
+    except ValueError:
+        raise PackageError(f"{src.label} did not answer with data for the {what}")
+    if isinstance(d, dict) and d.get("error"):
+        err = d["error"]
+        detail = "; ".join(str(x) for x in (err.get("details") or []) if x)
+        raise PackageError(f"{src.label}, {what}: {err.get('message') or 'error'}"
+                           + (f" ({detail})" if detail else "") + (f" [code {err.get('code')}]" if err.get("code") else ""))
+    return d if isinstance(d, dict) else {}
+
+
+def _agol_export(item, url, mode, lid, table, tok, H, src, max_px):
+    import arcgis_sources
     want = max_px or RASTER_EXPORT_MAX_PX
-    if url.endswith("ImageServer"):
-        info = get(url)
+    if mode == "image":
+        info = _agol_json(url, tok, H, src, "image service")
+        if "bandCount" not in info and "pixelType" not in info and "extent" not in info:
+            raise PackageError("not an image service")
         e, sr = info.get("extent") or {}, (info.get("extent") or {}).get("spatialReference") or {}
+        if not e:
+            raise PackageError("the image service has no extent")
         px, py = float(info.get("pixelSizeX") or 0), float(info.get("pixelSizeY") or 0)
         w = (e["xmax"] - e["xmin"]) / px if px else want
         h = (e["ymax"] - e["ymin"]) / py if py else want
@@ -552,9 +644,15 @@ def agol_raster(table, max_px=None):
         capw, caph = min(capw, side), min(caph, side)
     else:                                          # map image layer made of a raster
         want = min(want, RASTER_PICTURE_MAX_PX)     # a drawing: bigger only takes longer, adds no data
-        lid = arcgis_sources.layer_of(table)
-        svc, lyr = get(url), get(f"{url}/{lid}")
-        e = lyr.get("extent") or svc.get("fullExtent") or {}
+        lid = lid or arcgis_sources.layer_of(table)
+        svc = _agol_json(url, tok, H, src, "map service")
+        try:
+            lyr = _agol_json(f"{url}/{lid}", tok, H, src, f"layer {lid}")
+        except PackageError:
+            lyr = {}                               # the service extent is enough to draw it
+        e = lyr.get("extent") or svc.get("fullExtent") or svc.get("initialExtent") or {}
+        if not e:
+            raise PackageError("the map service has no extent")
         sr = e.get("spatialReference") or svc.get("spatialReference") or {}
         w, h = e["xmax"] - e["xmin"], e["ymax"] - e["ymin"]
         capw, caph = min(want, int(svc.get("maxImageWidth") or 4096)), min(want, int(svc.get("maxImageHeight") or 4096))
@@ -564,8 +662,7 @@ def agol_raster(table, max_px=None):
             "layers": f"show:{lid}", "format": "png32", "transparent": "true", "dpi": 96}
         bands = [{"band": b, "name": n, "pixelType": "U8", "noData": None}
                  for b, n in ((1, "red"), (2, "green"), (3, "blue"), (4, "alpha"))]
-    if not url.endswith("ImageServer"):            # a drawing has no native cell size: fill the size limit
-        side = min(capw, caph)
+        side = min(capw, caph)                      # a drawing has no native cell size: fill the size limit
         w, h = (side, side * h / w) if w >= h else (side * w / h, side)
         capw = caph = side
     scale = max(w / capw, h / caph, 1.0)

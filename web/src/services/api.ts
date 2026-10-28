@@ -9,7 +9,7 @@ import { accountsApi } from '../store/endpoints/accounts'
 import { accessApi } from '../store/endpoints/access'
 import { assistantApi } from '../store/endpoints/assistant'
 import { mapReq } from '../store/requests'
-import { ACCESS_API, API } from '../config/services'
+import { ACCESS_API, API, getToken } from '../config/services'
 import type { User } from '../store/types'
 
 export { API, ACCESS_API, ASSISTANT, CHAT_ENABLED, getToken, setToken } from '../config/services'
@@ -58,10 +58,27 @@ export const downloadAsUrl = (fqn: string, token: string, format: string): strin
   `${ACCESS_API}/data/${fqn}/download/${encodeURIComponent(format)}?token=${encodeURIComponent(token)}`
 
 // A light GeoTIFF of an image dataset, drawn on the Visualize map (public_api.py)
-export const rasterUrl = (fqn: string): string => `${API}/datasets/${encodeURIComponent(fqn)}/raster`
+// session: the visitor's sign-in, so an image they were given access to loads even when unpublished
+export const rasterUrl = (fqn: string): string => {
+  const s = getToken()
+  return `${API}/datasets/${encodeURIComponent(fqn)}/raster${s ? `?session=${encodeURIComponent(s)}` : ''}`
+}
 
 // ---- "Ask the data" (assistant_api.py: GPT with free Llama / Qwen fallback)
 export const askTheData = run(assistantApi.endpoints.askTheData)
 export const askHistory = run(assistantApi.endpoints.askHistory)
 export const askRate = run(assistantApi.endpoints.askRate)
 export const askModels = run(assistantApi.endpoints.askModels)
+
+// Images on the Visualize map, drawn the same way as on the internal portal (map_routes.py,
+// served by public_api.py under /geo): what the image is (bands), then 256 px tiles (ArcGIS) or
+// one picture (PostGIS). session: the visitor's sign-in, for datasets given to them.
+const geoQ = (fqn: string, extra = ''): string => {
+  const s = getToken()
+  return `fqn=${encodeURIComponent(fqn)}${extra}${s ? `&session=${encodeURIComponent(s)}` : ''}`
+}
+export const geoInfoUrl = (fqn: string): string => `${API}/geo/map/info?${geoQ(fqn)}`
+export const geoTileTemplate = (fqn: string, bands: number[], stretch: string): string =>
+  `${API}/geo/map/tile/{z}/{x}/{y}?${geoQ(fqn, `&bands=${bands.join(',')}&stretch=${stretch}`)}`
+export const geoImageUrl = (fqn: string, bands: number[], stretch: string): string =>
+  `${API}/geo/map/image?${geoQ(fqn, `&bands=${bands.join(',')}&stretch=${stretch}`)}`

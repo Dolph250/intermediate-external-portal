@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import { datasetKind } from './zipDownload'
 import { getDataRows, getMapLayer, getMyAccess, getSample } from '../../services/api'
 import { SkelTable } from '../Skeleton'
+import { accessFor } from '../../services/myAccess'
 
 // Preview sub-tab: the first rows of the dataset in the formats it is delivered in (a table,
 // CSV, JSON, and GeoJSON for spatial layers), so people can judge it before downloading.
@@ -60,7 +61,7 @@ async function loadPreview(d, user, catalogue) {
   if (user) {
     try {
       const mine = await getMyAccess()
-      token = (mine.requests || []).find((r) => r.dataset === d.fqn && r.token && r.status !== 'revoked')?.token || null
+      token = accessFor(mine.requests, d.fqn)?.token || null
     } catch { /* not fatal */ }
   }
   if (token) {

@@ -2,7 +2,10 @@
 // Every Python cell lives INSIDE a JavaScript template string (backticks).
 
 // Same data-access API as the rest of the site (VITE_ACCESS_API); the live server otherwise.
-const DATA_API = `${(import.meta.env.VITE_ACCESS_API || 'https://parking.wheelsgaming.com/geohub/access').replace(/\/$/, '')}/data`
+const ACCESS_BASE = (import.meta.env.VITE_ACCESS_API || 'https://parking.wheelsgaming.com/geohub/access').replace(/\/$/, '')
+const DATA_API = `${ACCESS_BASE}/data`
+import { imageConnectionCell, imageNotebookCells, type DataKind } from './imagery'
+export { ACCESS_BASE }
 
 const code = (source: string, geohub?: string) => ({
   cell_type: 'code',
@@ -14,7 +17,9 @@ const code = (source: string, geohub?: string) => ({
 
 const md = (source: string) => ({ cell_type: 'markdown', metadata: {}, source })
 
-export function connectionCell(fqn: string, token: string) {
+export function connectionCell(fqn: string, token: string, kind: DataKind = 'table') {
+  // an image (raster) has no rows: its notebook downloads the GeoTIFF instead
+  if (kind === 'raster') return imageConnectionCell(ACCESS_BASE, fqn, token)
   return code(
 `# GeoHub connection: this cell is refreshed automatically with your current token
 import pandas as pd
@@ -39,7 +44,14 @@ async def load_data(limit=1000):
   )
 }
 
-export function buildNotebook(fqn: string, token: string, title: string) {
+export function buildNotebook(fqn: string, token: string, title: string, kind: DataKind = 'table') {
+  if (kind === 'raster') {
+    return {
+      nbformat: 4, nbformat_minor: 4,
+      metadata: { kernelspec: { name: 'python', display_name: 'Python (Pyodide)', language: 'python' } },
+      cells: imageNotebookCells(ACCESS_BASE, fqn, token, title),
+    }
+  }
   return {
     nbformat: 4,
     nbformat_minor: 4,

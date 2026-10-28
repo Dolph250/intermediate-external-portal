@@ -3,7 +3,9 @@ import { Link, useParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { useAuth } from '../context/AuthContext'
 import { getDataset, getMyAccess } from '../services/api'
-import { buildNotebook, connectionCell } from '../services/notebook'
+import { accessFor } from '../services/myAccess'
+import { buildNotebook, connectionCell, ACCESS_BASE } from '../services/notebook'
+import { datasetKind } from '../services/imagery'
 import { SkelLines } from '../components/Skeleton'
 
 const LAB = `${import.meta.env.BASE_URL}jupyter/lab/index.html`
@@ -23,7 +25,7 @@ export default function NotebookPage() {
     if (!user) return
     getDataset(fqn).then((d) => setTitle(d.title)).catch(() => {})
     getMyAccess()
-      .then((r) => setAccess(r.requests.find((x) => x.token && (x.dataset === fqn || (x.datasets || []).includes(fqn))) || null))
+      .then((r) => setAccess(accessFor(r.requests, fqn)?.token ? accessFor(r.requests, fqn) : null))
       .catch(() => setAccess(null))
   }, [user, fqn])
 
@@ -40,20 +42,22 @@ export default function NotebookPage() {
       await app.restored
       if (cancelled) return
 
+      // an image (raster) has no rows: its notebook downloads the GeoTIFF instead
+      const kind = await datasetKind(ACCESS_BASE, fqn, access.token)
       const path = `${fqn.split('.').pop()}.ipynb`
       const contents = app.serviceManager.contents
       try {
         // Notebook exists: keep the user's work, only refresh the token cell
         const model = await contents.get(path, { content: true })
         const nb = model.content
-        nb.cells = nb.cells.map((c) => (c.metadata?.geohub === 'connection' ? connectionCell(fqn, access.token) : c))
+        nb.cells = nb.cells.map((c) => (c.metadata?.geohub === 'connection' ? connectionCell(fqn, access.token, kind) : c))
         await contents.save(path, { type: 'notebook', format: 'json', content: nb })
       } catch {
-        await contents.save(path, { type: 'notebook', format: 'json', content: buildNotebook(fqn, access.token, title) })
+        await contents.save(path, { type: 'notebook', format: 'json', content: buildNotebook(fqn, access.token, title, kind) })
       }
       const panel = await app.commands.execute('docmanager:open', { path, factory: 'Notebook' })
       // Run every cell straight away, so the table, charts and map appear without pressing anything
-      setStatus('Loading Python and the data… (first time ~30 s)')
+      setStatus(kind === 'raster' ? 'Loading Python and the image… (first time ~1 min)' : 'Loading Python and the data… (first time ~30 s)')
       try {
         await panel?.context?.ready
         await panel?.sessionContext?.ready

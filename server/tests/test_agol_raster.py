@@ -43,6 +43,8 @@ def fake(monkeypatch):
         calls.append((url, dict(params or {})))
         if "/content/items/" in url:
             return R(items[url.rsplit("/", 1)[1]])
+        if url.endswith("/LST/ImageServer"):            # a map service without an image service next to it
+            return R({"error": {"code": 404, "message": "Service not found"}})
         if url.endswith("/ImageServer"):
             return R({"extent": {"xmin": 0, "ymin": 0, "xmax": 200000, "ymax": 100000, "spatialReference": {"wkid": 32735}},
                       "pixelSizeX": 10, "pixelSizeY": 10, "bandCount": 1, "pixelType": "U8",
@@ -99,6 +101,8 @@ def _fake_export(monkeypatch, export, wkid=4326):
     def get(url, params=None, headers=None, timeout=None):
         if "/content/items/" in url:
             return R({"url": f"{BASE}/server/rest/services/LST/MapServer", "extent": [[28.8, -2.8], [30.9, -1.0]]})
+        if url.endswith("/ImageServer"):                 # no image service next to the map service
+            return R({"error": {"code": 404, "message": "Service not found"}})
         if url.endswith("/MapServer"):
             return R({"maxImageWidth": 4096, "maxImageHeight": 4096})
         if url.endswith("/MapServer/0"):

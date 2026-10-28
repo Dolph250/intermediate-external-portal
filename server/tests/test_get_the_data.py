@@ -38,7 +38,7 @@ def apps(tmp_path, monkeypatch):
     access_api._geo_cache.clear()
     monkeypatch.setattr(access_api, "om_table", lambda fqn: TABLE)
     row = {"fqn": FQN, "restricted": False}
-    monkeypatch.setattr(public_api, "find", lambda fqn: row)
+    monkeypatch.setattr(public_api, "find", lambda fqn, *a, **k: row)
     monkeypatch.setattr(public_api, "REQUIRE_APPROVAL", False)   # these tests are about data, not visibility
     monkeypatch.setattr(access_api, "COLUMN_RULE", "off")        # (untagged sample columns)
     return TestClient(public_api.app), TestClient(access_api.app), row, access_api, monkeypatch
@@ -321,7 +321,7 @@ def test_raster_download_and_map_preview(apps, tmp_path, monkeypatch):
 
     import public_api
     from fastapi.testclient import TestClient
-    monkeypatch.setattr(public_api, "find", lambda fqn: {"fqn": "x.ndvi_2024", "restricted": False})
+    monkeypatch.setattr(public_api, "find", lambda fqn, *a, **k: {"fqn": "x.ndvi_2024", "restricted": False})
     monkeypatch.setenv("RASTER_PREVIEW_MAX_PX", "100")
     import data_package
     monkeypatch.setattr(data_package, "PREVIEW_MAX_PX", 100)

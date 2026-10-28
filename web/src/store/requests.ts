@@ -30,5 +30,8 @@ export const assistantReq = (path: string, { method = 'GET', body, ignoreDetail 
   errorText: 'The assistant returned', ignoreDetail, strictJson })
 
 // map layer GeoJSON for the dataset map (MapModal)
-export const mapReq = (fqn: string): Req => ({ url: `${API}/datasets/${encodeURIComponent(fqn)}/map`, timeout: 120000,
-                                  fallback: '{status}' })
+export const mapReq = (fqn: string): Req => {
+  const token = getToken()
+  return { url: `${API}/datasets/${encodeURIComponent(fqn)}/map`, timeout: 120000, fallback: '{status}',
+           headers: token ? { Authorization: `Bearer ${token}` } : {} }
+}

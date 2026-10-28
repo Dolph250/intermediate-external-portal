@@ -39,6 +39,11 @@ async function get(url) {
       throw new Error('The server took more than 10 minutes to prepare this file. Large images take time: '
         + 'try again later, or contact the Rwanda Space Agency for the full file.')
     }
+    // The browser says only "Failed to fetch" when the data server cannot be reached at all
+    if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(String(err?.message))) {
+      throw new Error('The data server could not be reached. It may be restarting or stopped: check that the '
+        + '"data access 8030" window is running, then try again. If it keeps happening, the error is shown in that window.')
+    }
     throw err
   }
   if (r.ok) return r
