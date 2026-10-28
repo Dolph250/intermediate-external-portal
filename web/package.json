@@ -4,11 +4,14 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/export-metadata.mjs --optional",
     "dev": "vite",
+    "dev:local": "vite --mode localapi",
+    "metadata": "node scripts/export-metadata.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "predeploy": "npm run build && node scripts/spa404.mjs",
+    "predeploy": "node scripts/export-metadata.mjs --optional && npm run build && node scripts/spa404.mjs",
     "deploy": "gh-pages -d dist --dotfiles -r https://github.com/Dolph250/rsa-data-portal.git"
   },
   "dependencies": {

@@ -48,6 +48,7 @@ import io
 import json
 import math
 import os
+import re
 import secrets
 import sys
 import time
@@ -525,6 +526,53 @@ def is_ready(ext):
     return str(v).strip().lower() not in NOT_READY
 
 
+# A dataset's (or column's) access level can also be a custom property, e.g. "Classification level"
+# = Public / Internal / Confidential. Property names matching PUBLIC_LEVEL_PROPERTY_RX count.
+LEVEL_PROPERTY_RX = re.compile(os.environ.get(
+    "PUBLIC_LEVEL_PROPERTY_RX", r"classif|access.?level|sensitiv|security.?level|confidential"), re.I)
+
+
+def level_properties(ext):
+    """[(property, value)] of the access-level custom properties that are filled in."""
+    out = []
+    for k, v in (ext or {}).items():
+        if k == READY_PROPERTY or not LEVEL_PROPERTY_RX.search(k):
+            continue
+        if isinstance(v, list):
+            v = v[0] if v else None
+        if isinstance(v, dict):
+            v = v.get("name") or v.get("displayName")
+        if v not in (None, "") and str(v).strip():
+            out.append((k, str(v).strip()))
+    return out
+
+
+def _leaf(value):
+    return str(value or "").rsplit(".", 1)[-1].strip().lower()
+
+
+def public_signals(entity):
+    """Where the dataset / column is marked Public: tag FQNs and "property = value"."""
+    approved = {x.strip().lower() for x in os.environ.get("PUBLIC_APPROVED_LABELS", "Public").split(",") if x.strip()}
+    out = [g.get("tagFQN") for g in (entity or {}).get("tags") or []
+           if (g.get("source") or "Classification") == "Classification" and _leaf(g.get("tagFQN")) in approved]
+    out += [f"{k} = {v}" for k, v in level_properties((entity or {}).get("extension")) if _leaf(v) in approved]
+    return out
+
+
+def hiding_signal(entity):
+    """The first thing that keeps it private: a hiding tag (Internal, Confidential ...) or an access-level
+    property with such a value. A hiding signal always wins over a Public one."""
+    label = hidden_label((entity or {}).get("tags"))
+    if label:
+        tag = next((g.get("tagFQN") for g in entity.get("tags") or [] if _leaf(g.get("tagFQN")) == label.lower()), label)
+        return f"tagged {tag}"
+    for k, v in level_properties((entity or {}).get("extension")):
+        if _leaf(v) in HIDDEN_LABELS:
+            return f"{k} = {v}"
+    return None
+
+
 def is_sensitive_table(table):
     """The whole dataset carries a hiding label (Sensitive, Classified, Confidential, Restricted)."""
     return any(is_sensitive_tag(g.get("tagFQN", "")) for g in (table or {}).get("tags") or [])
@@ -532,18 +580,58 @@ def is_sensitive_table(table):
 
 def publicly_hidden(table):
     """Why a dataset must never appear on the public portal, or None when it may."""
-    label = hidden_label((table or {}).get("tags"))
-    if label:
-        return label
+    why = hiding_signal(table)
+    if why:
+        return why
     if not is_ready((table or {}).get("extension")):
         return "not ready"
     return None
 
 
+# Which columns may leave RSA (public portal pages, previews, maps, downloads, API tokens).
+#   PUBLIC_COLUMN_RULE=strict  (default) only columns classified Public themselves are shared
+#   PUBLIC_COLUMN_RULE=inherit a column without its own classification follows the dataset's
+#                              (Public dataset -> shared); a column classified anything else is not
+#   PUBLIC_COLUMN_RULE=off     the old rule: every column except Sensitive / Confidential / ... ones
+# "Classified Public" = a Classification tag whose name is in PUBLIC_APPROVED_LABELS (default Public),
+# e.g. Data Classification.Public or RSA_Access.Public. A hiding label always wins.
+COLUMN_RULE = os.environ.get("PUBLIC_COLUMN_RULE", "strict").strip().lower()
+APPROVED_LABELS = {x.strip().lower() for x in os.environ.get("PUBLIC_APPROVED_LABELS", "Public").split(",") if x.strip()}
+LEVEL_CLASSIFICATIONS = {x.strip().lower().replace(" ", "") for x in os.environ.get(
+    "PUBLIC_LEVEL_CLASSIFICATIONS", "Data Classification,RSA_Access").split(",") if x.strip()}
+
+
+def _class_tags(tags):
+    return [t for t in tags or [] if (t.get("source") or "Classification") == "Classification"]
+
+
+def _is_public_tag(t):
+    return (t.get("tagFQN") or "").rsplit(".", 1)[-1].lower() in APPROVED_LABELS
+
+
+def _is_level_tag(t):
+    """A tag that sets an access level (Data Classification.X, RSA_Access.X), not a theme or a type."""
+    fqn = t.get("tagFQN") or ""
+    return "." in fqn and fqn.split(".", 1)[0].lower().replace(" ", "") in LEVEL_CLASSIFICATIONS
+
+
+def column_is_public(column, table=None):
+    if hiding_signal(column):
+        return False                                    # Sensitive / Confidential / Internal ... never
+    if COLUMN_RULE == "off":
+        return True
+    if public_signals(column):
+        return True                                     # classified Public itself (tag or property)
+    own_level = any(_is_level_tag(t) for t in _class_tags(column.get("tags"))) \
+        or level_properties(column.get("extension"))
+    if COLUMN_RULE == "inherit" and not own_level:
+        return bool(public_signals(table)) and not hiding_signal(table)
+    return False
+
+
 def hidden_columns(table):
-    """Names of the table's columns tagged Sensitive."""
-    return {c["name"] for c in (table or {}).get("columns") or []
-            if any(is_sensitive_tag(t.get("tagFQN", "")) for t in c.get("tags") or [])}
+    """Names of the table's columns that must not leave RSA (see PUBLIC_COLUMN_RULE)."""
+    return {c["name"] for c in (table or {}).get("columns") or [] if not column_is_public(c, table)}
 
 
 def without_hidden(table):

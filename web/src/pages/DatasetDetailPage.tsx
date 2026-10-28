@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
 import ShareButtons from '../components/ShareButtons'
 import GetTheData from '../components/getdata/GetTheData'
 import MapModal from '../components/MapModalLazy'
 import DescriptionBlocks from '../components/DescriptionBlocks'
+import MetadataTab from '../components/MetadataTab'
 import { useCatalogue } from '../context/CatalogueContext'
 import { themeOf } from '../data/themes'
 import { countView, getDataset } from '../services/api'
 import { datasetPath, fmtDateTime, fmtNumber, visitorId, copyText } from '../services/format'
 import { SkelDetail } from '../components/Skeleton'
+import { isPublicDataset, loadSnapshot, withSnapshot } from '../services/publicRule'
 
 const TABS = [['overview', 'Overview'], ['metadata', 'Metadata'], ['data', 'Get the data']]
 // older links (?tab=preview / ?tab=access, e.g. the card menu's "API access") land in Get the data
@@ -32,6 +34,8 @@ export default function DatasetDetailPage() {
     : OLD_TABS[params.get('tab')] ? 'data' : 'overview'
   const setTab = (k: string, view?: string) => setParams(k === 'overview' ? {} : { tab: k, ...(view ? { view } : {}) }, { replace: true })
   const [showMap, setShowMap] = useState(false)
+  // the dataset as the server sent it, and the catalogue export it was combined with
+  const base = useRef<{ fqn: string; raw: any; at?: string } | null>(null)
 
   useEffect(() => {                       // translate an old ?tab= link once
     const old = OLD_TABS[params.get('tab')]
@@ -40,7 +44,12 @@ export default function DatasetDetailPage() {
 
   useEffect(() => {
     setD(null); setError(null); window.scrollTo(0, 0)
-    getDataset(fqn).then((x) => {
+    Promise.all([getDataset(fqn), loadSnapshot()]).then(([raw, snap]) => {
+      if (!isPublicDataset(raw, snap)) {        // not classified Public internally: not on this portal
+        setError('That dataset is not published on this portal.'); remove(fqn); return
+      }
+      const x = withSnapshot(raw, snap)         // table / column custom properties from the catalogue
+      base.current = { fqn, raw, at: snap?.generatedAt }
       setD(x)
       if (Date.now() - (lastView.get(fqn) || 0) < 3000) return
       lastView.set(fqn, Date.now())
@@ -50,6 +59,23 @@ export default function DatasetDetailPage() {
       // no longer published (tagged Sensitive or isReady = No): drop it from the home page and search too
       if (/not published/i.test(e.message)) remove(decodeURIComponent(fqn))
     })
+  }, [fqn])
+
+  // Live update: when the catalogue export changes (a column's Unit, a custom property, a tag ...),
+  // the open page takes it over within about 30 s - no reload. Counts shown on the page are kept.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const b = base.current
+      if (!b || b.fqn !== fqn || document.visibilityState !== 'visible') return
+      loadSnapshot().then((snap) => {
+        if (!snap || snap.generatedAt === b.at || base.current !== b) return
+        b.at = snap.generatedAt
+        if (!isPublicDataset(b.raw, snap)) { setError('That dataset is not published on this portal.'); remove(fqn); return }
+        const x = withSnapshot(b.raw, snap)
+        setD((cur) => cur && { ...x, views: cur.views, shares: cur.shares, downloads: cur.downloads })
+      }).catch(() => {})
+    }, 30000)
+    return () => clearInterval(timer)
   }, [fqn])
 
   if (error) return <div className="container page"><p className="alert error">{error}</p><Link to="/datasets">Back to datasets</Link></div>
@@ -101,7 +127,7 @@ export default function DatasetDetailPage() {
         </div>
         <div className="tab-panel">
           {tab === 'overview' && <Overview d={d} />}
-          {tab === 'metadata' && <Metadata d={d} />}
+          {tab === 'metadata' && <MetadataTab d={d} />}
           {tab === 'data' && <GetTheData d={d} />}
         </div>
       </div>
@@ -126,6 +152,9 @@ function Overview({ d }: { d?: any; children?: any }) {
         <div><dt>Provider</dt><dd>{d.provider || 'Not recorded yet'}</dd></div>
         <div><dt>Source system</dt><dd>{d.source || '—'}</dd></div>
         <div><dt>Columns</dt><dd>{d.columns}</dd></div>
+        {d.access?.classification && (
+          <div><dt>Classification</dt><dd title={`From the ${d.access.source}`}>{d.access.classification}</dd></div>
+        )}
         <div><dt>Access</dt><dd>{d.restricted ? 'Named approval required' : 'Free, after a short request'}</dd></div>
         <div><dt>Identifier</dt><dd><code>{d.fqn}</code></dd></div>
       </dl>
@@ -205,18 +234,5 @@ function Citation({ d }: { d?: any; children?: any }) {
         <p className="cite-text">{parts.map((p, i) => (typeof p === 'string' ? p : <em key={i}>{p.i}</em>))}</p>
       </div>
     </section>
-  )
-}
-
-function Metadata({ d }: { d?: any; children?: any }) {
-  return (
-    <div className="table-wrap">
-      <table className="table">
-        <thead><tr><th>#</th><th>Column</th><th>Type</th><th>Description</th></tr></thead>
-        <tbody>{d.columnList.map((c, i) => (
-          <tr key={c.name}><td className="muted">{i + 1}</td><td><code>{c.name}</code></td><td>{c.type}</td><td>{c.description || <span className="muted">—</span>}</td></tr>
-        ))}</tbody>
-      </table>
-    </div>
   )
 }
