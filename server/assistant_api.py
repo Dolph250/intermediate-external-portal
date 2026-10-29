@@ -375,7 +375,7 @@ def _schema_text(tables, engine):
 
 # =================================================================== data engines
 def _pg_cfg():
-    return {"host": os.environ.get("PG_HOST", "127.0.0.1"), "port": int(os.environ.get("PG_PORT", "5434")),
+    return {"host": os.environ.get("PG_HOST", "127.0.0.1"), "port": int((os.environ.get("PG_PORT") or "5434").strip()),
             "dbname": os.environ.get("PG_DB", "gisdb"), "user": os.environ.get("PG_USER", "chatbot_ro"),
             "password": os.environ.get("PG_PASSWORD") or os.environ.get("PGPASSWORD", "")}
 

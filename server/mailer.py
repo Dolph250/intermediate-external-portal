@@ -42,7 +42,7 @@ from email.message import EmailMessage
 def _cfg():
     return {
         "host": os.environ.get("SMTP_HOST", ""),
-        "port": int(os.environ.get("SMTP_PORT", "587")),
+        "port": int((os.environ.get("SMTP_PORT") or "587").strip()),
         "user": os.environ.get("SMTP_USER", ""),
         "password": os.environ.get("SMTP_PASSWORD", ""),
         "sender": os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER", ""),

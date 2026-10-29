@@ -99,7 +99,7 @@ class _PgFallback:
         import os
         parts = (fqn or "").split(".")
         db = os.environ.get("PG_DATABASE") or os.environ.get("PG_DB") or (parts[1] if len(parts) >= 4 else "postgres")
-        args = dict(host=os.environ.get("PG_HOST", "localhost"), port=int(os.environ.get("PG_PORT", "5432")),
+        args = dict(host=os.environ.get("PG_HOST", "localhost"), port=int((os.environ.get("PG_PORT") or "5432").strip()),
                     user=os.environ.get("PG_USER", "postgres"), password=os.environ.get("PG_PASSWORD", ""), dbname=db)
         try:
             import psycopg2
