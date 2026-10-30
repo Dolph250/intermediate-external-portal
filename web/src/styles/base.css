@@ -101,6 +101,6 @@ html[data-theme="dark"] .tag { color: var(--rsa-light); }
 .loader { display: flex; align-items: center; gap: 12px; color: var(--ink-2); padding: 28px 0; }
 .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--rsa-blue); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.empty { text-align: center; padding: 50px 20px; color: var(--ink-2); background: var(--surface); border: 1px dashed var(--line); border-radius: var(--radius); }
+.empty { text-align: center; padding: 50px 20px; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 
 @media (max-width: 640px) { .form-row { grid-template-columns: 1fr; } body { font-size: 15px; } }

@@ -244,3 +244,9 @@ html[data-theme="dark"] .pmap .leaflet-bar a { background: var(--surface); color
   .dcard, .dcard-img { transition: none; }
   .dcard:hover, .dcard:focus-within, .dcard:hover .dcard-img { transform: none; }
 }
+
+/* pop-ups of the fast map layer (FastFeatures.ts) */
+table.pop { font-size: 12px; border-collapse: collapse; }
+table.pop td { padding: 2px 8px 2px 0; border: 0; vertical-align: top; }
+table.pop td:first-child { color: #55636F; font-weight: 600; }
+.pop-wrap { max-height: 320px; overflow: auto; }

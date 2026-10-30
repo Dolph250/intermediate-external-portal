@@ -122,7 +122,6 @@ export default function DatasetDetailPage() {
             <div className="badges">
               <span className={`badge ${d.restricted ? 'b-red' : 'b-green'}`}>{d.restricted ? 'RESTRICTED' : 'PUBLIC'}</span>
               <span className="badge" style={{ color: th.color, borderColor: th.color }}>{th.label}</span>
-              {d.source && <span className="badge b-grey"><Icon name="layers" size={13} /> {d.source}</span>}
               {d.tier && <span className="badge b-grey">{d.tier}</span>}
             </div>
           </div>
@@ -177,7 +176,6 @@ function Overview({ d }: { d?: any; children?: any }) {
       <dl className="facts">
         <div><dt>Owner</dt><dd>{d.owners.join(', ') || '—'}</dd></div>
         <div><dt>Provider</dt><dd>{d.provider || 'Not recorded yet'}</dd></div>
-        <div><dt>Source system</dt><dd>{d.source || '—'}</dd></div>
         <div><dt>Columns</dt><dd>{d.columns}</dd></div>
         {d.access?.classification && (
           <div><dt>Classification</dt><dd title={`From the ${d.access.source}`}>{d.access.classification}</dd></div>

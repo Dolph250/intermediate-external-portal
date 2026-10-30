@@ -7,6 +7,7 @@ import { secureFetch } from '../../store/baseQuery'
 import { datasetKind } from './zipDownload'
 import type { RasterSource, RasterStyle, Rendered } from './gis'
 import { cleanGeojson } from '../cleanGeojson'
+import { loadMapPages, MAX_FEATURES } from '../../services/mapPages'
 
 // The "Visualize" sub-tab: a small GIS viewer, organised like ArcGIS Pro's map + Contents pane.
 //   - vector datasets: their features (or points from latitude/longitude columns of the sample)
@@ -224,12 +225,31 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
         else if (why) { setErr(why); setStatus('error') }
         else setStatus('empty')
       })
-    getMapLayer(d.fqn)
-      .then((fc) => {
-        if (!live) return
-        if (fc?.features?.length) show(fc); else fallback(null)
+    // All features, page by page (services/mapPages.ts): the first page is drawn at once and the
+    // next ones are added to the same layer while they arrive.
+    let drawn = 0
+    const onePage = (fc) => {
+      if (!live) return
+      if (!drawn) {
+        if (!fc.features?.length) return
+        show({ ...fc, total: fc.numberMatched ?? undefined, loading: !!fc.next })
+      } else {
+        const lyr: any = objs.current.get('dataset')
+        lyr?.addData?.(cleanGeojson({ type: 'FeatureCollection', features: fc.features || [] }))
+      }
+      drawn += (fc.features || []).length
+      patch('dataset', { count: drawn })
+      setInfo((i) => ({ ...(i || {}), total: fc.numberMatched ?? i?.total, loading: !!fc.next && drawn < MAX_FEATURES,
+                        truncated: drawn >= MAX_FEATURES && !!fc.next }))
+    }
+    loadMapPages(d.fqn, (page) => onePage(page), () => live)
+      .then((n) => { if (live && !n) fallback(null) })
+      .catch((e) => {
+        if (!live || drawn) return
+        getMapLayer(d.fqn)                       // older portal server without pages
+          .then((fc) => { if (!live) return; if (fc?.features?.length) show(fc); else fallback(null) })
+          .catch(() => live && fallback(e.message || 'The map layer could not be loaded.'))
       })
-      .catch((e) => live && fallback(e.message || 'The map layer could not be loaded.'))
     return () => { live = false }
   }, [d.fqn])
 
@@ -376,7 +396,7 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
   }
 
   const ds = layers.find((l) => l.id === 'dataset')
-  const n = info?.features?.length || 0
+  const n = layers.find((l) => l.id === 'dataset')?.count ?? (info?.features?.length || 0)
   const src: RasterSource = info?.raster
   return (
     <div className="data-map">
@@ -477,9 +497,11 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
         <p className="muted small">
           {info.fromSample
             ? `Showing ${n.toLocaleString()} sample rows placed by their coordinates. Download the dataset for all of them.`
-            : info.truncated
-              ? `Showing the first ${n.toLocaleString()} of ${info.total.toLocaleString()} features. Download the dataset for all of them.`
-              : `${(info.total ?? n).toLocaleString()} features.`}{' '}
+            : info.loading
+              ? `${n.toLocaleString()}${info.total ? ` of ${info.total.toLocaleString()}` : ''} features loaded… still loading.`
+              : info.truncated
+                ? `Showing the first ${n.toLocaleString()} of ${(info.total ?? n).toLocaleString()} features (the most a browser can hold). Download the dataset for all of them.`
+                : `${(info.total ?? n).toLocaleString()} features.`}{' '}
           Click a feature for details. Scroll to zoom after clicking the map.
         </p>
       )}

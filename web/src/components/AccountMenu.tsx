@@ -18,9 +18,9 @@ export default function AccountMenu() {
 
   if (!user) {
     return (
+      // One button: the sign-in page links to "Create an account" for new visitors.
       <div className="auth-buttons">
-        <Link to="/signin" className="btn btn-outline"><Icon name="login" size={16} /> Sign in</Link>
-        <Link to="/signup" className="btn btn-primary">Sign up</Link>
+        <Link to="/signin" className="btn btn-primary"><Icon name="login" size={16} /> Sign in</Link>
       </div>
     )
   }

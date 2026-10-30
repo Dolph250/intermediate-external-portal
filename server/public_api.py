@@ -482,6 +482,30 @@ def _om(path, params=None):
     return r.json()
 
 
+# Dataset pages read the table from the catalogue each time (so a dataset hidden internally
+# disappears quickly). Visitors switch tabs and come back a lot, so the same read is kept for a
+# short while: PUBLIC_DETAIL_CACHE_SECONDS (default 60, 0 = off).
+DETAIL_CACHE_SECONDS = int(os.environ.get("PUBLIC_DETAIL_CACHE_SECONDS") or "60")
+_om_recent = {}
+_om_recent_lock = threading.Lock()
+
+
+def _om_cached(path, params=None):
+    if DETAIL_CACHE_SECONDS <= 0:
+        return _om(path, params)
+    key = (path, json.dumps(params or {}, sort_keys=True))
+    with _om_recent_lock:
+        hit = _om_recent.get(key)
+        if hit and time.time() - hit[0] < DETAIL_CACHE_SECONDS:
+            return hit[1]
+    data = _om(path, params)
+    with _om_recent_lock:
+        if len(_om_recent) > 500:
+            _om_recent.clear()
+        _om_recent[key] = (time.time(), data)
+    return data
+
+
 def _theme(tags):
     for t in tags:
         if t.startswith("Theme."):
@@ -1123,9 +1147,9 @@ def dataset(fqn: str, authorization: str = Header(default="")):
     row = find(fqn, authorization)
     path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
     try:                                              # with the profile: column statistics on the Metadata tab
-        t = _om(path, {"fields": "columns,tags,owners,extension,profile"})
+        t = _om_cached(path, {"fields": "columns,tags,owners,extension,profile"})
     except Exception:                                 # noqa: BLE001 - older servers: no profile field
-        t = _om(path, {"fields": "columns,tags,owners,extension"})
+        t = _om_cached(path, {"fields": "columns,tags,owners,extension"})
     _guard(row, t)
     detail = _with_stats([row])[0]
     hide = access.hidden_columns(t)                   # columns tagged Sensitive are never shown
@@ -1169,10 +1193,30 @@ def sample(fqn: str, authorization: str = Header(default="")):
         raise HTTPException(403, "Sample rows are not shown for restricted datasets.")
     path = f"tables/name/{requests.utils.quote(row['fqn'], safe='')}"
     try:
-        t = _om(path, {"fields": "columns,tags,extension,sampleData,profile"})
+        t = _om_cached(path, {"fields": "columns,tags,extension,sampleData,profile"})
     except Exception:                                     # noqa: BLE001 - older servers: no profile field
-        t = _om(path, {"fields": "columns,tags,extension,sampleData"})
+        t = _om_cached(path, {"fields": "columns,tags,extension,sampleData"})
     _guard(row, t)
+    key = (row["fqn"], bool(row.get("granted")))
+    with _sample_lock:
+        hit = _sample_cache.get(key)
+        if hit and time.time() - hit[0] < SAMPLE_CACHE_SECONDS:
+            return hit[1]
+    out = _sample(row, t)
+    with _sample_lock:
+        if len(_sample_cache) > 300:
+            _sample_cache.clear()
+        _sample_cache[key] = (time.time(), out)
+    return out
+
+
+# The preview rows of a dataset change rarely: kept PUBLIC_SAMPLE_CACHE_SECONDS (default 300)
+SAMPLE_CACHE_SECONDS = int(os.environ.get("PUBLIC_SAMPLE_CACHE_SECONDS") or "300")
+_sample_cache = {}
+_sample_lock = threading.Lock()
+
+
+def _sample(row, t):
     hide = access.hidden_columns(t)                       # Sensitive columns: never in the preview
     attrs = [c["name"] for c in t.get("columns") or []
              if (c.get("dataType") or "").upper() not in PREVIEW_GEOM_TYPES and c["name"].lower() not in PREVIEW_GEOM_NAMES
@@ -1250,6 +1294,70 @@ def map_layer(fqn: str, limit: int = MAP_LIMIT, authorization: str = Header(defa
     feats, total = access.read_geojson(table, max(1, min(limit, MAP_LIMIT)), round_to=5, fields=fields)
     return {"type": "FeatureCollection", "features": feats, "fields": fields,
             "total": total, "truncated": total > len(feats)}
+
+
+# The map in pages, like the internal portal: the first page draws at once, the next ones are added
+# while they arrive, until every feature is on the map. The pages come from map_routes.py (PostGIS
+# or ArcGIS, cached there); here they keep only the columns the public may see.
+MAP_PAGE_MAX = int(os.environ.get("PUBLIC_MAP_PAGE_MAX") or "20000")
+_page_cache = {}
+_page_lock = threading.Lock()
+PAGE_CACHE_SECONDS = int(os.environ.get("PUBLIC_MAP_PAGE_CACHE_SECONDS") or "600")
+
+
+@app.get("/datasets/{fqn}/map/page")
+def map_page(fqn: str, request: Request, after: str = "", limit: int = 10000,
+             authorization: str = Header(default=""), session: str = ""):
+    """{type: FeatureCollection, features, numberMatched (all features, when known), next (pass it
+    as ?after= for the following page, null on the last page), fields}"""
+    import gzip
+    row = find(fqn, authorization, session)
+    if row["restricted"] and not row.get("granted"):
+        raise HTTPException(403, "The map is not shown for restricted datasets.")
+    table = access.om_table(row["fqn"])
+    _guard(row, table)
+    if access.dataset_package.is_raster(table):
+        raise HTTPException(409, "This dataset is an image; it has no features.")
+    mr = sys.modules.get("map_routes")
+    if mr is None:
+        raise HTTPException(404, "Map pages are not available on this server; use /map.")
+    limit = max(1, min(limit, MAP_PAGE_MAX))
+    hidden = set(access.hidden_columns(table))
+    fields = [c["name"] for c in table.get("columns") or []
+              if (c.get("dataType") or "").upper() not in NON_ATTRIBUTE_TYPES
+              and c["name"].lower() not in access.GEOM_NAMES and c["name"] not in hidden][:MAP_FIELDS]
+    key = (row["fqn"], after, limit, tuple(fields))
+    with _page_lock:
+        hit = _page_cache.get(key)
+    if hit and time.time() - hit[0] < PAGE_CACHE_SECONDS:
+        gz = hit[1]
+    else:
+        res = mr.map_features_page(request, row["fqn"], after=after, limit=limit)
+        body = res.body
+        if (res.headers.get("content-encoding") or "") == "gzip":
+            body = gzip.decompress(body)
+        page = json.loads(body)
+        keep = set(fields)
+        feats = []
+        for f in page.get("features") or []:
+            if not f.get("geometry"):
+                continue
+            props = f.get("properties") or {}
+            feats.append({"type": "Feature", "geometry": f["geometry"],
+                          "properties": {k: v for k, v in props.items() if k in keep}})
+        out = {"type": "FeatureCollection", "features": feats, "fields": fields,
+               "numberMatched": page.get("numberMatched"), "next": page.get("next")}
+        gz = gzip.compress(json.dumps(out, separators=(",", ":")).encode(), 5)
+        with _page_lock:
+            if len(_page_cache) > 40:
+                _page_cache.pop(next(iter(_page_cache)))
+            _page_cache[key] = (time.time(), gz)
+    from fastapi.responses import Response
+    if "gzip" in (request.headers.get("accept-encoding") or ""):
+        return Response(gz, media_type="application/json",
+                        headers={"Content-Encoding": "gzip", "Cache-Control": "private, max-age=300"})
+    return Response(gzip.decompress(gz), media_type="application/json",
+                    headers={"Cache-Control": "private, max-age=300"})
 
 
 _raster_cache = {}

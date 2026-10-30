@@ -11,7 +11,7 @@ html[data-theme="dark"] .brand b { color: var(--rsa-light); }
 .brand-light b, .brand-light small { color: #fff !important; }
 .brand-light img { background: #fff; border-radius: 12px; padding: 6px 10px; height: 56px; }
 
-.searchbar { flex: 1; display: flex; max-width: 560px; border: 1.5px solid var(--line); border-radius: var(--radius-pill); overflow: hidden;
+.searchbar { flex: 1 1 320px; display: flex; min-width: 0; max-width: 620px; border: 1.5px solid var(--line); border-radius: var(--radius-pill); overflow: hidden;
   background: var(--surface-2); transition: border-color .15s, box-shadow .15s; }
 .searchbar:focus-within { border-color: var(--rsa-blue); box-shadow: 0 0 0 4px rgba(0, 157, 215, .14); }
 .searchbar input { border: 0; background: transparent; border-radius: 0; padding: 11px 20px; }
@@ -25,6 +25,8 @@ html[data-theme="dark"] .brand b { color: var(--rsa-light); }
   background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 .nav-pill:hover, .nav-pill[aria-expanded="true"] { border-color: var(--rsa-blue); color: var(--rsa-blue); }
 .auth-buttons { display: flex; gap: 10px; }
+.auth-buttons .btn { padding: 9px 18px; white-space: nowrap; }
+.header-nav { flex: none; }
 .header-burger { display: none; margin-left: auto; border: 0; background: none; color: var(--ink); cursor: pointer; padding: 6px; }
 .site-main { min-height: 60vh; }
 
@@ -125,10 +127,18 @@ html[data-theme="dark"] .brand b { color: var(--rsa-light); }
 @media (max-width: 900px) { .auth-page { grid-template-columns: 1fr; } .auth-side { padding: 26px 16px; } .auth-side-inner { gap: 18px; max-width: none; }
   .auth-glass { padding: 22px 20px; } .auth-side h2 { font-size: 1.6rem; margin: 12px 0 8px; } .auth-lead { margin: 0; font-size: .98rem; } .auth-points, .auth-foot { display: none; } }
 
+/* the search box keeps room for its text: icon-only button below very wide screens */
+@media (min-width: 1081px) and (max-width: 1800px) {
+  .searchbar button { padding: 0 18px; }
+  .searchbar button span { display: none; }
+  .header-row { gap: 16px; }
+  .header-nav { gap: 10px; }
+}
 /* laptop widths: give the search box room (icon-only button, tighter nav) */
-@media (min-width: 1081px) and (max-width: 1400px) {
+@media (min-width: 1081px) and (max-width: 1500px) {
+  .header-nav .nav-link { padding: 8px 4px; }
   .header-row { gap: 14px; }
-  .searchbar { min-width: 260px; }
+  .searchbar { min-width: 280px; }
   .searchbar button { padding: 0 16px; }
   .searchbar button span { display: none; }
   .header-nav { gap: 10px; }

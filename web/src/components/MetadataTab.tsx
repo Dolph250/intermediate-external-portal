@@ -108,7 +108,6 @@ function datasetFacts(d: any, props: Prop[], columns: number): Prop[] {
     ['_provider', 'Data provider', d.provider],
     ['_theme', 'Theme', d.theme],
     ['_type', 'Data type', d.dataType],
-    ['_source', 'Source system', d.source],
     ['_class', 'Classification', d.access?.classification],
     ['_keywords', 'Keywords', [...new Set(keywords)].join(', ')],
     ['_columns', 'Public columns', String(columns)],

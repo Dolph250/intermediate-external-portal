@@ -8,6 +8,8 @@ import { secureFetch } from '../store/baseQuery'
 import { datasetKind } from './getdata/zipDownload'
 import { themeOf } from '../data/themes'
 import { cleanGeojson } from './cleanGeojson'
+import FastFeatures from './FastFeatures'
+import { loadMapPages, MAX_FEATURES } from '../services/mapPages'
 
 // The same four basemaps, switched the same way, as the map window of the internal catalogue.
 const esriTiles = (service: string) => `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`
@@ -33,6 +35,7 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
   const box = useRef(null)
   const [state, setState] = useState('loading')
   const [count, setCount] = useState(0)
+  const [total, setTotal] = useState<number | null>(null)     // all features, when the server knows
   const [raster, setRaster] = useState(null)       // { bands, crs } once an image is drawn
   const [base, setBase] = useState<Base>(savedBase)
   const mapRef = useRef<L.Map | null>(null)
@@ -41,7 +44,7 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
   useEffect(() => {
     if (!dataset) return
     const color = themeOf(dataset.theme).color
-    const map = L.map(box.current, { zoomControl: true }).setView([-1.95, 29.9], 8)
+    const map = L.map(box.current, { zoomControl: true, preferCanvas: true }).setView([-1.95, 29.9], 8)
     mapRef.current = map
     L.control.scale({ imperial: false }).addTo(map)
     let cancelled = false
@@ -75,24 +78,37 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
           if (!cancelled) setState(e.message || 'Map not available')
         }
       })()
-    } else getMapGeojson(dataset.fqn)
-      .then((gj) => {
+    } else {
+      // Vector data in pages (services/mapPages.ts), painted on one canvas (FastFeatures):
+      // the first page shows at once, the rest is added while it arrives.
+      let layer: FastFeatures | null = null
+      const add = (features: any[]) => {
+        const clean = cleanGeojson({ type: 'FeatureCollection', features }).features || []
+        if (!layer) {
+          layer = new FastFeatures(clean, { color }).addTo(map) as FastFeatures
+          const b = layer.getBounds()
+          if (b && b.isValid()) map.fitBounds(b, { padding: [20, 20], maxZoom: 17 })
+        } else layer.addFeatures(clean)
+      }
+      setTotal(null)
+      loadMapPages(dataset.fqn, (page, n) => {
         if (cancelled) return
-        const layer = L.geoJSON(cleanGeojson(gj) as any, {
-          style: { color, weight: 2, fillColor: color, fillOpacity: 0.25 },
-          pointToLayer: (_, ll) => L.circleMarker(ll, { radius: 4, color: '#fff', weight: 1, fillColor: color, fillOpacity: 0.9 }),
-          onEachFeature: (f, l) => {
-            const p = f.properties || {}
-            const rows = Object.entries(p).slice(0, 8).map(([k, v]) => `<tr><th>${k}</th><td>${v ?? ''}</td></tr>`).join('')
-            if (rows) l.bindPopup(`<table class="map-pop">${rows}</table>`)
-          },
-        }).addTo(map)
-        setCount(layer.getLayers().length)
-        const b = layer.getBounds()
-        if (b.isValid()) map.fitBounds(b, { padding: [20, 20] })
-        setState('ready')
-      })
-      .catch((e) => !cancelled && setState(e.message || 'Map not available'))
+        add(page.features || [])
+        if (page.numberMatched != null) setTotal(page.numberMatched)
+        setCount(n)
+        setState(page.next && n < MAX_FEATURES ? 'more' : 'ready')
+      }, () => !cancelled)
+        .then((n) => { if (!cancelled) { setState('ready'); if (!n) setState('No features to show for this dataset.') } })
+        .catch((e) => {
+          if (cancelled) return
+          if (layer) { setState(`ready-stopped:${e.message}`); return }
+          // older portal server without pages: everything in one answer
+          getMapGeojson(dataset.fqn).then((gj) => {
+            if (cancelled) return
+            add(gj.features || []); setCount(layer?.count || 0); setState('ready')
+          }).catch((e2) => !cancelled && setState(e2.message || e.message || 'Map not available'))
+        })
+    }
     const esc = (e) => e.key === 'Escape' && onClose()
     document.addEventListener('keydown', esc)
     setTimeout(() => map.invalidateSize(), 50)
@@ -114,9 +130,15 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
 
   if (!dataset) return null
   const th = themeOf(dataset.theme)
-  const status = state === 'ready'
+  const n = count.toLocaleString(), all = total ? total.toLocaleString() : null
+  const status = state === 'ready' || state.startsWith('ready-stopped:')
     ? (raster ? `Image · ${raster.bands} band${raster.bands > 1 ? 's' : ''}${raster.crs ? ` · ${raster.crs}` : ''} · click it for pixel values`
-      : `${count.toLocaleString()} feature${count === 1 ? '' : 's'} · click one for details`)
+      : count >= MAX_FEATURES && total && total > count
+        ? `${n} of ${all} features shown (the most a browser can hold; download the dataset for all) · click one for details`
+        : state.startsWith('ready-stopped:')
+          ? `${n}${all ? ` of ${all}` : ''} features loaded; the rest could not be loaded (${state.slice(14)})`
+          : `${n} feature${count === 1 ? '' : 's'} · click one for details`)
+    : state === 'more' ? `${n}${all ? ` of ${all}` : ''} features loaded… still loading`
     : state === 'loading' ? 'Loading the map…' : state
   return (
     <div className="pmap-scrim" onClick={onClose}>
@@ -127,7 +149,6 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
             {dataset.name && dataset.name !== dataset.title && <code>{dataset.name}</code>}
             <span className="pmap-meta">
               <i style={{ background: th.color }} />{th.label}
-              {dataset.source && <> · {dataset.source}</>}
               {dataset.owners?.length > 0 && <> · Owner: <b>{dataset.owners.join(', ')}</b></>}
             </span>
           </div>
@@ -145,7 +166,7 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
           {/* a skeleton until the features or the image are drawn */}
           {state === 'loading' && <SkelMap overlay label="Loading the map…" />}
         </div>
-        <div className={`pmap-foot${state !== 'ready' && state !== 'loading' ? ' bad' : ''}`} role="status">{status}</div>
+        <div className={`pmap-foot${['ready', 'loading', 'more'].includes(state) || state.startsWith('ready-stopped:') ? '' : ' bad'}`} role="status">{status}</div>
       </div>
     </div>
   )

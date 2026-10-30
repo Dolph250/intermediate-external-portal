@@ -26,7 +26,6 @@ export default function DatasetBrowser({ pageSize = 0 }: { pageSize?: any; child
   const source = params.get('source') || ''
 
   const set = (k, v) => { const p = new URLSearchParams(params); v ? p.set(k, v) : p.delete(k); setParams(p, { replace: true, preventScrollReset: true }) }
-  const sources = useMemo(() => [...new Set<string>(datasets.map((d) => d.source).filter(Boolean))], [datasets])
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -70,25 +69,16 @@ export default function DatasetBrowser({ pageSize = 0 }: { pageSize?: any; child
         <div className="filter-box">
           <h3>Theme</h3>
           <button className={!theme ? 'active' : ''} onClick={() => set('theme', '')}>All themes <em>{datasets.length}</em></button>
-          {/* Every theme is listed, so the new ones show even before a dataset of theme is published;
-              a theme with no published dataset is greyed out. Themes not in THEMES follow, by name. */}
-          {[...Object.keys(THEMES).filter(k => k !== 'Other' || themeCounts[k]),
-            ...Object.keys(themeCounts).filter(k => !THEMES[k]).sort()].map(k => {
+          {/* Only themes with at least one published dataset (and the one picked, if any) */}
+          {[...Object.keys(THEMES), ...Object.keys(themeCounts).filter(k => !THEMES[k]).sort()]
+            .filter(k => themeCounts[k] || theme === k).map(k => {
             const t = themeOf(k), n = themeCounts[k] || 0
             return (
-              <button key={k} className={(theme === k ? 'active' : '') + (n ? '' : ' empty')} disabled={!n && theme !== k}
-                      title={n ? undefined : 'No published dataset in this theme yet'} onClick={() => set('theme', k)}>
+              <button key={k} className={theme === k ? 'active' : ''} onClick={() => set('theme', k)}>
                 <i style={{ background: t.color }} />{t.label}<em>{n}</em></button>
             )
           })}
         </div>
-        {sources.length > 1 && (
-          <div className="filter-box">
-            <h3>Source</h3>
-            <button className={!source ? 'active' : ''} onClick={() => set('source', '')}>All sources</button>
-            {sources.map((s) => <button key={s} className={source === s ? 'active' : ''} onClick={() => set('source', s)}>{s}</button>)}
-          </div>
-        )}
       </aside>
 
       <section>

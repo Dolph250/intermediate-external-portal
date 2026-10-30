@@ -32,7 +32,8 @@ export default function ThemeMenu({ counts = {} }: { counts?: any; children?: an
           <button role="menuitem" onClick={() => go({ sort: 'downloads' })}>Most downloaded</button>
           <button role="menuitem" onClick={() => go({ sort: 'name' })}>Name A–Z</button>
           <p className="thememenu-head">Themes</p>
-          {Object.entries(THEMES).map(([key, t]) => (
+          {/* themes with published datasets only (all of them while the counts are loading) */}
+          {Object.entries(THEMES).filter(([key]) => !Object.keys(counts).length || counts[key]).map(([key, t]) => (
             <button key={key} role="menuitem" onClick={() => go({ theme: key })}>
               <i style={{ background: t.color }} />{t.label}
               {counts[key] != null && <em>{counts[key]}</em>}
