@@ -24,7 +24,7 @@ export default function AboutPage() {
       </section>
       <section className="container mv-grid">
         <article className="mv mission"><h2><Icon name="satellite" size={28} /> Our mission</h2>
-          <p>To make trusted space and geospatial information easy to find, understand and use for Rwanda's sustainable development.</p></article>
+          <p>To develop Rwanda's space sector to drive socio-economic development.</p></article>
         <article className="mv vision"><h2><Icon name="eye" size={28} /> Our vision</h2>
           <p>Every decision about land, infrastructure and services in Rwanda informed by accurate, open geospatial data.</p></article>
       </section>
