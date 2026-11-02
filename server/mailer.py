@@ -48,7 +48,56 @@ def _cfg():
         "sender": os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER", ""),
         "team": [x.strip() for x in os.environ.get("GEOHUB_TEAM", "").split(",") if x.strip()],
         "public": os.environ.get("ACCESS_PUBLIC_URL", "http://localhost:8030").rstrip("/"),
+        # Sending over HTTPS (port 443) for networks that block SMTP ports 25/465/587/2525:
+        # MAIL_API=brevo|sendgrid|resend and MAIL_API_KEY=<key>. SMTP_FROM is the sender.
+        "api": (os.environ.get("MAIL_API") or "").strip().lower(),
+        "api_key": (os.environ.get("MAIL_API_KEY") or "").strip(),
     }
+
+
+_API_URLS = {"brevo": "https://api.brevo.com/v3/smtp/email",
+             "sendgrid": "https://api.sendgrid.com/v3/mail/send",
+             "resend": "https://api.resend.com/emails"}
+
+
+def _send_api(c, to, cc, subject, text, html_body):
+    """Send through an e-mail service's HTTPS API. Raises on failure."""
+    import requests
+    from email.utils import parseaddr
+    name, addr = parseaddr(c["sender"])
+    kind, key = c["api"], c["api_key"]
+    if kind not in _API_URLS:
+        raise ValueError(f"MAIL_API must be one of {', '.join(_API_URLS)} (got {kind!r})")
+    if not key or not addr:
+        raise ValueError("MAIL_API_KEY and SMTP_FROM (the sender address) must be set")
+    if kind == "brevo":
+        body = {"sender": {"email": addr, **({"name": name} if name else {})}, "subject": subject,
+                "to": [{"email": t} for t in to], "textContent": text}
+        if cc:
+            body["cc"] = [{"email": t} for t in cc]
+        if html_body:
+            body["htmlContent"] = html_body
+        headers = {"api-key": key}
+    elif kind == "sendgrid":
+        pers = {"to": [{"email": t} for t in to]}
+        if cc:
+            pers["cc"] = [{"email": t} for t in cc]
+        content = [{"type": "text/plain", "value": text}]
+        if html_body:
+            content.append({"type": "text/html", "value": html_body})
+        body = {"personalizations": [pers], "from": {"email": addr, **({"name": name} if name else {})},
+                "subject": subject, "content": content}
+        headers = {"Authorization": f"Bearer {key}"}
+    else:  # resend
+        body = {"from": c["sender"], "to": to, "subject": subject, "text": text}
+        if cc:
+            body["cc"] = cc
+        if html_body:
+            body["html"] = html_body
+        headers = {"Authorization": f"Bearer {key}"}
+    r = requests.post(_API_URLS[kind], json=body, headers=headers, timeout=30)
+    if r.status_code >= 300:
+        raise RuntimeError(f"{kind} answered {r.status_code}: {r.text[:300]}")
 
 
 def admin_emails():
@@ -181,6 +230,10 @@ def check():
 def _check_smtp():
     """Start-up check: can we log in to the mail server? Returns a one-line status."""
     c = _cfg()
+    if c["api"]:
+        if not c["api_key"]:
+            return f"email: NOT WORKING - MAIL_API={c['api']} but MAIL_API_KEY is empty"
+        return f"email: ON - sending over HTTPS with {c['api']} as {c['sender']}"
     if not c["host"]:
         return "email: OFF (SMTP_HOST not set) - emails are only printed in this window, nobody receives them"
     try:
@@ -208,6 +261,14 @@ def send(to, subject, text, html_body=None, cc=None):
     so a mail problem cannot break a request or an approval."""
     c = _cfg()
     to = [to] if isinstance(to, str) else list(to)
+    if c["api"]:
+        try:
+            _send_api(c, to, list(cc or []), subject, text, html_body)
+            print(f"[email] sent to {', '.join(to)} via {c['api']}: {subject}")
+            return {"sent": True, "to": to}
+        except Exception as e:
+            print(f"[email] FAILED to {', '.join(to)} via {c['api']} ({subject}): {type(e).__name__}: {e}")
+            return {"sent": False, "to": to, "error": f"{c['api']}: {e}"}
     if not c["host"]:
         print(f"\n--- email not sent (SMTP_HOST unset) ---\nTo: {', '.join(to)}\n"
               f"Subject: {subject}\n\n{text}\n---------------------------------------\n")
@@ -243,7 +304,9 @@ def send(to, subject, text, html_body=None, cc=None):
             hint = "The mail server refused SMTP_USER / SMTP_PASSWORD. Check both."
         elif isinstance(e, (smtplib.SMTPServerDisconnected, TimeoutError, OSError)):
             hint = (f"Could not talk to {c['host']}:{c['port']}. Use port 587 (or 465), and "
-                    "check that this network (or VPN) lets the PC reach the mail server.")
+                    "check that this network (or VPN) lets the PC reach the mail server. If every mail "
+                    "port is blocked, send over HTTPS instead: set MAIL_API (brevo, sendgrid or resend) "
+                    "and MAIL_API_KEY.")
         else:
             hint = f"{type(e).__name__}: {e}"
         return {"sent": False, "to": to, "error": hint}
