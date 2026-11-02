@@ -106,8 +106,8 @@ function RequestDataModal({ preselect, onClose }: { preselect?: any; onClose?: a
           <div className="modal-body rq-done">
             <span className="rq-done-icon"><Icon name="check" size={28} /></span>
             <h3>Request sent</h3>
-            <p>Reference <b>{done.reference}</b>. {done.emailed?.sent
-              ? <>We emailed a receipt to <b>{f.email}</b>.</>
+            <p>Reference <b>{done.reference}</b>. {done.emailed?.sent || done.emailed?.queued
+              ? <>A receipt is on its way to <b>{f.email}</b>.</>
               : <>Your request is saved. (The receipt email could not be sent right now; nothing else is needed from you.)</>}</p>
             <p className="rq-asked">“{done.dataRequested}”</p>
             <p className="muted">Follow its status in <Link to="/profile?tab=access" onClick={onClose}>My data access</Link>.</p>

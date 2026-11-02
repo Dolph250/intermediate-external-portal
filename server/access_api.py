@@ -775,7 +775,10 @@ def request_access(body: dict = Body(...)):
     }
     db["requests"].insert(0, entry)
     save(db)
-    entry_mail = mailer.request_received(entry)
+    # the receipt and the admin alert go out in the background (a slow mail server must not keep
+    # the person waiting; the window gives up after 30 s)
+    threading.Thread(target=mailer.request_received, args=(dict(entry),), daemon=True).start()
+    entry_mail = {"sent": None, "queued": True}
     return {"id": entry["id"], "status": "pending",
             "message": "Request recorded. A GeoHub member will review it; you will "
                        "receive a token by email once it is approved.",

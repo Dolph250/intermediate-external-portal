@@ -506,6 +506,12 @@ def _om_cached(path, params=None):
     return data
 
 
+def _later(fn, *args, **kw):
+    """Send e-mail in the background: the person gets their answer at once, even when the mail
+    server is slow or unreachable (the result is printed in the server log)."""
+    threading.Thread(target=lambda: fn(*args, **kw), daemon=True).start()
+
+
 def _theme(tags):
     for t in tags:
         if t.startswith("Theme."):
@@ -1451,10 +1457,10 @@ def signup(payload: dict = Body(...)):
     query("""INSERT INTO public_users (id, first_name, last_name, email, phone, organisation, password_hash)
              VALUES (%s, %s, %s, %s, %s, %s, %s)""", (uid, first, last, email, phone, org, hash_password(pw)))
     u = query("SELECT * FROM public_users WHERE id = %s", (uid,), one=True)
-    if mailer:
-        mailer.send(email, "Welcome to the RSA Geospatial Data Portal",
-                    f"Hello {first},\n\nYour account is ready. Browse datasets and request access from "
-                    "any dataset page; you will be emailed when a request is approved.\n")
+    if mailer:                                   # in the background: a slow mail server never delays sign-up
+        _later(mailer.send, email, "Welcome to the RSA Geospatial Data Portal",
+               f"Hello {first},\n\nYour account is ready. Browse datasets and request access from "
+               "any dataset page; you will be emailed when a request is approved.\n")
     return {"token": make_token(u), "user": public_user(u)}
 
 
@@ -1638,7 +1644,8 @@ def request_access(payload: dict = Body(...), authorization: str = Header(defaul
     db_["requests"].insert(0, entry)
     access.save(db_)
     if mailer:
-        emailed = mailer.approved(entry, ACCESS_DAYS, automatic=True) if auto else mailer.request_received(entry)
+        _later(mailer.approved, dict(entry), ACCESS_DAYS, automatic=True) if auto else _later(mailer.request_received, dict(entry))
+        emailed = {"sent": None, "queued": True}
     else:
         emailed = None
     return {"id": entry["id"], "status": entry["status"], "restricted": entry["restricted"],
@@ -1694,7 +1701,10 @@ def data_request(payload: dict = Body(...), authorization: str = Header(default=
     db_ = access.load()
     db_["requests"].insert(0, entry)
     access.save(db_)
-    emailed = mailer.package_requested([entry]) if mailer else None
+    emailed = None
+    if mailer:
+        _later(mailer.package_requested, [dict(entry)])
+        emailed = {"sent": None, "queued": True}
     return {"reference": ref, "status": "pending", "dataRequested": entry["dataRequested"], "emailed": emailed}
 
 
