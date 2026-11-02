@@ -28,7 +28,9 @@ export default function Footer() {
           <ul><li><Link to="/">Home</Link></li><li><Link to="/datasets">Datasets</Link></li><li><Link to="/about">About us</Link></li></ul></div>
         <div><h4 className="u-green">Services</h4>
           <ul><li><Link to="/datasets">Data search</Link></li><li><Link to="/datasets?sort=downloads">Popular data</Link></li>
-              <li><Link to="/profile?tab=access">Request a dataset</Link></li></ul></div>
+              <li><Link to="/profile?tab=access">Request a dataset</Link></li>
+              <li><a href={`${import.meta.env.BASE_URL}docs/user-guide.pdf`} target="_blank" rel="noreferrer">How to use the portal</a>{' '}
+                <a href={`${import.meta.env.BASE_URL}docs/user-guide.docx`} download title="Download the guide (Word)">(Word)</a></li></ul></div>
         <div><h4 className="u-orange">Account</h4>
           <ul><li><Link to="/signin">Sign in</Link></li><li><Link to="/signup">Sign up</Link></li>
               <li><Link to="/about#terms">Terms of use</Link></li></ul></div>
