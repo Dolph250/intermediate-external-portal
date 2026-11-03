@@ -1716,6 +1716,9 @@ def my_access(authorization: str = Header(default="")):
     for r in access.load()["requests"]:
         if (r.get("email") or "").lower() != u["email"].lower():
             continue
+        # only requests made on this portal: the same email may also request on the internal GeoHub
+        if r.get("source") != "public" and r.get("publicUserId") != u.get("id"):
+            continue
         expired = r.get("status") == "approved" and r.get("expires") and r["expires"] < now
         live = r.get("status") == "approved" and not expired and r.get("token")
         package = r.get("kind") == "package"

@@ -1485,6 +1485,8 @@ def my_access(request: Request):
     for r in load()["requests"]:
         if (r.get("email") or "").strip().lower() != who["email"].lower():
             continue
+        if r.get("source") == "public":           # made on the public portal: listed there, not here
+            continue
         expired = r.get("status") == "approved" and r.get("expires") and r["expires"] < now
         mine.append({
             "id": r["id"], "dataset": r["dataset"], "datasetTitle": r.get("datasetTitle") or r["dataset"],
