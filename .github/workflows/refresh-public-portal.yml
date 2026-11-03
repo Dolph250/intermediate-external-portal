@@ -14,18 +14,16 @@
 #   Variables (optional): OM_URL  (default: the RSA Collate), PUBLIC_COLUMN_RULE (strict | inherit)
 name: Refresh public portal
 
+# Manual only for now: the public portal runs on the CENFRI server (deploy kit in datagovernance-rsa).
+# To publish on GitHub Pages again, add the secrets below and restore:
+#   schedule: [{cron: "*/15 * * * *"}]   and   push: {branches: [main], paths: ["web/**"]}
 on:
-  schedule:
-    - cron: "*/15 * * * *"        # every 15 minutes
   workflow_dispatch:               # "Run workflow" button in the Actions tab
     inputs:
       force:
         description: "Publish even if nothing changed"
         type: boolean
         default: false
-  push:
-    branches: [main]
-    paths: ["web/**", ".github/workflows/refresh-public-portal.yml"]
 
 concurrency:
   group: refresh-public-portal
@@ -60,7 +58,7 @@ jobs:
           OM_URL: ${{ vars.OM_URL || 'https://wheelsgaming-com.free-1.getcollate.cloud/api/v1' }}
           PUBLIC_COLUMN_RULE: ${{ vars.PUBLIC_COLUMN_RULE || 'strict' }}
         run: |
-          if [ -z "$OM_TOKEN" ]; then echo "::error::Add the OM_TOKEN secret (Settings > Secrets and variables > Actions)"; exit 1; fi
+          if [ -z "$OM_TOKEN" ]; then echo "::error::Add the OM_TOKEN secret (Settings > Secrets and variables > Actions), then run again"; exit 1; fi
           npm run metadata
 
       - name: Anything new since the published site?
