@@ -5,7 +5,7 @@ import { assistantReq } from '../requests'
 
 export const assistantApi = api.injectEndpoints({
   endpoints: (b) => ({
-    // question: {q, model: 'auto'|'gpt'|'llama', image?: data URL, history?: [{q, sql, answer}]}
+    // question: {q, model: 'auto'|'gpt'|'llama'|'mcp', image?: data URL, history?: [{q, sql, answer}]}
     askTheData: b.mutation<any, Args>({ query: ([question]) =>
       assistantReq('/ask', { method: 'POST', body: typeof question === 'string' ? { q: question } : question }) }),
     askHistory: b.query<any, Args>({ query: ([session]) =>
