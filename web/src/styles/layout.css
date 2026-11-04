@@ -3,7 +3,7 @@
   backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
 .header-row { display: flex; align-items: center; gap: 22px; min-height: 76px; }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none !important; flex: none; }
-.brand img { height: 46px; width: auto; }
+.brand img { height: 38px; width: auto; }
 .brand span { display: flex; flex-direction: column; line-height: 1.15; }
 .brand b { font-size: 1.12rem; color: var(--rsa-blue-dark); font-weight: 800; }
 html[data-theme="dark"] .brand b { color: var(--rsa-light); }
@@ -38,7 +38,7 @@ html[data-theme="dark"] .brand b { color: var(--rsa-light); }
   .header-nav.open { display: flex; }
   .auth-buttons { flex-direction: column; }
 }
-@media (max-width: 520px) { .searchbar button span { display: none; } .brand img { height: 38px; } .brand b { font-size: 1rem; } }
+@media (max-width: 520px) { .searchbar button span { display: none; } .brand img { height: 32px; } .brand b { font-size: 1rem; } }
 
 /* ===== hero slider (slides move up / down) ===== */
 .hero { position: relative; height: min(78vh, 620px); min-height: 460px; overflow: hidden; background: var(--rsa-deep); }
