@@ -17,7 +17,9 @@ import { cleanGeojson } from './cleanGeojson'
 //        loadHistory(session) -> Promise<{turns}>, rate(id, value) (optional, chat history on the server),
 //        portal ('geohub' | 'public'), title, subtitle, suggestions, onMap(geojson, title) (optional)
 
-const STORE = 'geohub.askdata'
+// its own key: both portals can be served from one address (CENFRI: localhost:18090), and must not
+// share conversations
+const STORE = 'rsa-portal.askdata'
 const read = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} } }
 const write = (v) => { try { localStorage.setItem(STORE, JSON.stringify({ ...read(), ...v })) } catch { /* private mode */ } }
 const newSession = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`

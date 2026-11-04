@@ -848,11 +848,16 @@ def health():
 
 
 @app.get("/history")
-def history(session: str, limit: int = 30):
-    """The questions and answers of one conversation, oldest first (to reopen the chat panel)."""
+def history(session: str, limit: int = 30, portal: str = ""):
+    """The questions and answers of one conversation, oldest first (to reopen the chat panel).
+    portal (geohub | public): only that portal's questions, so the two portals never share a chat."""
+    where, args = "session_id = %s", [session[:64]]
+    if portal in ("geohub", "public"):
+        where += " AND coalesce(portal, 'geohub') = %s"
+        args.append(portal)
     rows = _hist_run("SELECT id, question, answer, sql, provider, notice, error, engine, secs, result, feedback "
-                     "FROM assistant_chats WHERE session_id = %s ORDER BY created_at DESC LIMIT %s",
-                     (session[:64], max(1, min(limit, 100))), fetch=True) or []
+                     f"FROM assistant_chats WHERE {where} ORDER BY created_at DESC LIMIT %s",
+                     (*args, max(1, min(limit, 100))), fetch=True) or []
     turns = []
     for r in reversed(rows):
         res = json.loads(r[9]) if r[9] else {}
