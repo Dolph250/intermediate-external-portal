@@ -4,8 +4,8 @@ import Icon from './Icon'
 import { fmtDate } from '../services/format'
 
 // The dataset page's Metadata tab.
-//  - "View More Metadata": the table-level custom properties from the catalogue (only the ones
-//    public_api.py lets through, minus what the description already says), in one pop-up.
+//  - "View More Metadata": ONLY the table-level custom properties from the catalogue (the 27 public
+//    fields of dataset_package.PUBLIC_TABLE_FIELDS, by display name), in one pop-up.
 //  - Columns: name / type / unit / description, the column's tags and glossary terms (point at one
 //    for its description), and "Details" for everything about the column (custom properties too).
 // Long lists and long values are folded so the tab stays light.
@@ -22,7 +22,7 @@ type Col = {
 const COLS_SHOWN = 5        // columns shown before "View more"
 const INLINE_PROPS = 2      // column custom properties shown in the table row (the rest: Details)
 const VALUE_CHARS = 220     // a longer value is cut, with its own "Read more"
-const GROUP_ICON = { Dataset: 'table', 'Use & licence': 'lock', General: 'info', Coverage: 'map', Spatial: 'pin', 'Quality & lineage': 'check', Other: 'layers' }
+const GROUP_ICON = { 'Use & licence': 'lock', General: 'info', Coverage: 'map', Spatial: 'pin', 'Quality & lineage': 'check', Other: 'layers' }
 
 // Light formatting of catalogue text: **bold**, "- " bullets and line breaks (Methodology, quality notes).
 function inline(line: string, key: number) {
@@ -98,25 +98,6 @@ function PropList({ props }: { props: Prop[] }) {
   )
 }
 
-// Facts the portal always knows about a dataset, so "View More Metadata" is never empty. A fact is left
-// out when a catalogue custom property already gives it (e.g. Data provider).
-const LEVEL_TAG = /^(data ?classification|rsa_access|pii|tier)\./i
-function datasetFacts(d: any, props: Prop[], columns: number): Prop[] {
-  const have = new Set(props.map((p) => p.label.trim().toLowerCase()))
-  const keywords = (d.tags || []).filter((t: string) => !LEVEL_TAG.test(t)).map((t: string) => t.split('.').pop())
-  const facts: [string, string, any][] = [
-    ['_provider', 'Data provider', d.provider],
-    ['_theme', 'Theme', d.theme],
-    ['_type', 'Data type', d.dataType],
-    ['_class', 'Classification', d.access?.classification],
-    ['_keywords', 'Keywords', [...new Set(keywords)].join(', ')],
-    ['_columns', 'Public columns', String(columns)],
-    ['_updated', 'Last updated', d.updatedAt ? fmtDate(d.updatedAt) : ''],
-  ]
-  return facts.filter(([, label, v]) => v && String(v).trim() && !have.has(label.toLowerCase()))
-    .map(([key, label, v]) => ({ key, label, value: String(v), group: 'Dataset' }))
-}
-
 // ---- Tag or glossary term: a chip; pointing at it (or focusing it) shows its description -----
 const asTerm = (t: string | Term, kind: 'tag' | 'glossary'): Term =>
   typeof t === 'string' ? { name: t.split('.').pop() || t, kind } : { ...t, kind: t.kind || kind }
@@ -160,7 +141,7 @@ const TermList = ({ terms }: { terms?: Term[] }) =>
 
 // ---- Full dataset metadata, grouped, with a filter ---------------------------
 function DatasetMetadataModal({ d, props, onClose }: { d: any; props: Prop[]; onClose: () => void }) {
-  const groups: string[] = ['Dataset', ...(d.metadataGroups || ['General', 'Use & licence', 'Coverage', 'Spatial', 'Quality & lineage', 'Other'])]
+  const groups: string[] = d.metadataGroups || ['General', 'Use & licence', 'Coverage', 'Spatial', 'Quality & lineage', 'Other']
   const [q, setQ] = useState('')
   const [group, setGroup] = useState('All')
   const present = groups.filter((g) => props.some((p) => (p.group || 'Other') === g))
@@ -188,7 +169,8 @@ function DatasetMetadataModal({ d, props, onClose }: { d: any; props: Prop[]; on
           </label>
         </div>
 
-        {shown.length === 0 ? <p className="muted meta-empty">Nothing matches “{q}”.</p>
+        {props.length === 0 ? <p className="muted meta-empty">No catalogue metadata has been published for this dataset yet.</p>
+          : shown.length === 0 ? <p className="muted meta-empty">Nothing matches “{q}”.</p>
           : (group === 'All' ? present : [group]).map((g) => {
             const list = shown.filter((p) => (p.group || 'Other') === g)
             return list.length ? (
@@ -198,12 +180,6 @@ function DatasetMetadataModal({ d, props, onClose }: { d: any; props: Prop[]; on
               </section>
             ) : null
           })}
-        {(d.glossary?.length || 0) > 0 && !q.trim() && (group === 'All' || group === 'Glossary') && (
-          <section className="meta-group">
-            <h4><Icon name="info" size={16} /> Glossary terms <small className="muted">point at a term for its meaning</small></h4>
-            <TermList terms={d.glossary} />
-          </section>
-        )}
         {d.metadataSnapshot && (
           <p className="muted small meta-source">
             {d.metadataSnapshot.found
@@ -296,8 +272,8 @@ function ColumnModal({ cols, index, setIndex, onClose }: {
 export default function MetadataTab({ d }: { d: any }) {
   const props: Prop[] = d.properties || []
   const cols: Col[] = d.columnList || []
-  // the dataset's own facts first, then the catalogue's custom properties
-  const allProps = useMemo(() => [...datasetFacts(d, props, cols.length), ...props], [d, props, cols.length])
+  // only the catalogue's table-level custom properties (column metadata is under each column's Details)
+  const allProps = props
   const [allCols, setAllCols] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [colIndex, setColIndex] = useState<number | null>(null)
@@ -329,7 +305,7 @@ export default function MetadataTab({ d }: { d: any }) {
               {colPropLabels.length > 0 ? ' and custom properties' : ''}.</p>
           </div>
           <button type="button" className="meta-link meta-open" onClick={() => setShowAll(true)}
-                  aria-haspopup="dialog" title="Everything recorded about this dataset in the RSA catalogue">
+                  aria-haspopup="dialog" title="The dataset's metadata from the RSA catalogue (custom properties)">
             <Icon name="layers" size={16} /> View More Metadata <em>{allProps.length}</em> <Icon name="arrow" size={15} />
           </button>
         </div>

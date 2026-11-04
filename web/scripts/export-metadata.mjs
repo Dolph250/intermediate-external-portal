@@ -75,41 +75,49 @@ const LEVEL_PROP_RX = /classif|access.?level|sensitiv|security.?level|confidenti
 const READY = 'isReady'
 const NOT_READY = new Set(['no', 'false', '0', 'n', 'not ready', 'notready', 'draft'])
 const PRIVATE = new Set(['agolItemId', 'agolUrl', 'agolOwner', 'geohubCataloguedBy', 'geohubUpdatedBy', 'isReady',
-  'portalStatus', 'coverImage', 'agolSharing', 'agolLayerId', 'agolKind', 'agolVisibleScale'])
+  'portalStatus', 'coverImage', 'agolSharing', 'agolLayerId'])
 const PRIVATE_RX = /email|phone|contact|token|password|secret|user|cataloguedby|updatedby|owner|internal|credential|apikey|api_key|comment|reviewer|steward|confirm/i
 const EMAIL_RX = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g
 const INTERNAL_URL_RX = /https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|gh\.space\.gov\.rw)[^\s<>]*/gi
 const CONFIRM_RX = /\s*\[(confirm|to confirm|tbc|todo)[^\]]*\]/gi
 
-// The ONLY table-level custom properties that are published (allow-list), with their public label
-// and group, in display order. Anything else - Url, Item ID, Layer ID, Kind, Owner, Sharing,
-// GH Catalogued By / Updated By, Is Ready, Visible Scale, any new property - stays internal.
-// Add a property here only when it is safe for anyone to read.
+// The ONLY table-level custom properties that are published (allow-list; the same list as
+// server/dataset_package.py PUBLIC_TABLE_FIELDS), with their public display name and group, in display
+// order. Several keys can carry the same fact (an older or ArcGIS name): the first one with a value
+// wins. Url, Item ID, Layer ID, Owner, Sharing, GH Catalogued By / Updated By, Is Ready, licence,
+// lineage and any new property stay internal. Add a property here only when it is safe for anyone to read.
 const LABELS = [
-  ['dataProvider', 'Data provider', 'General'], ['featureType', 'Feature type', 'General'],
-  ['productType', 'Product type', 'General'], ['agolSummary', 'Summary', 'General'],
-  ['datasetVersion', 'Version', 'General'], ['fileFormat', 'Data format', 'General'],
-  ['updateFrequency', 'Update frequency', 'General'], ['agolTags', 'Keywords', 'General'],
-  ['agolTermsOfUse', 'Terms of use', 'Use & licence'], ['license', 'Licence', 'Use & licence'],
-  ['licence', 'Licence', 'Use & licence'], ['agolCredits', 'Credits', 'Use & licence'],
-  ['adminLevel', 'Administrative level', 'Coverage'], ['region', 'Region', 'Coverage'],
-  ['agolExtent', 'Bounding box (W, S, E, N)', 'Coverage'], ['boundingBox', 'Bounding box (W, S, E, N)', 'Coverage'],
-  ['temporalStart', 'Time period start', 'Coverage'], ['temporalEnd', 'Time period end', 'Coverage'],
+  ['adminLevel', 'Spatial extent – Administrative level', 'Coverage'],
+  ['agolCreated', 'Created', 'Quality & lineage'],
+  ['agolCredits', 'Credits', 'Use & licence'],
+  ['agolKind', 'Kind', 'General'],
+  ['agolExtent', 'Spatial extent – Bounding box', 'Coverage'], ['boundingBox', 'Spatial extent – Bounding box', 'Coverage'],
   ['agolGeometryType', 'Geometry type', 'Spatial'], ['geometryType', 'Geometry type', 'Spatial'],
+  ['agolMetadataStandard', 'Metadata Standard', 'Quality & lineage'],
+  ['agolModified', 'Modified', 'Quality & lineage'],
+  ['agolRecordCount', 'Record Count', 'Spatial'],
+  ['agolScale', 'Scale', 'Spatial'],
   ['agolSpatialReference', 'Coordinate reference system', 'Spatial'], ['crs', 'Coordinate reference system', 'Spatial'],
-  ['agolSpatialResolution', 'Spatial resolution', 'Spatial'], ['spatialResolution', 'Spatial resolution', 'Spatial'],
-  ['agolScale', 'Scale', 'Spatial'], ['agolRecordCount', 'Number of features', 'Spatial'],
-  ['methodology', 'Methodology', 'Quality & lineage'], ['lineage', 'Lineage', 'Quality & lineage'],
+  ['agolSpatialResolution', 'Spatial Resolution', 'Spatial'], ['spatialResolution', 'Spatial Resolution', 'Spatial'],
+  ['agolSummary', 'Summary', 'General'],
+  ['agolTags', 'Theme', 'General'],
+  ['agolTermsOfUse', 'Terms Of Use', 'Use & licence'],
+  ['agolVisibleScale', 'Visible Scale', 'Spatial'],
+  ['dataProvider', 'Data Provider', 'General'],
   ['dataqualityNotes', 'Data quality notes', 'Quality & lineage'], ['dataQualityNotes', 'Data quality notes', 'Quality & lineage'],
   ['qualityNotes', 'Data quality notes', 'Quality & lineage'],
-  ['agolMetadataStandard', 'Metadata standard', 'Quality & lineage'],
-  ['agolCreated', 'Created', 'Quality & lineage'], ['agolModified', 'Last modified', 'Quality & lineage'],
+  ['datasetVersion', 'Version', 'General'],
+  ['methodology', 'Methodology', 'Quality & lineage'],
+  ['region', 'Spatial extent – Region', 'Coverage'],
+  ['temporalEnd', 'Temporal extent – End', 'Coverage'],
+  ['temporalStart', 'Temporal extent – Start', 'Coverage'],
+  ['productType', 'Product type', 'General'],
+  ['updateFrequency', 'Frequency', 'General'],
+  ['fileFormat', 'Data format', 'General'],
+  ['featureType', 'Feature Type', 'General'],
 ]
 const LABEL = Object.fromEntries(LABELS.map(([k, l, g], i) => [k, { label: l, group: g, order: i }]))
 const ALLOWED = new Set(Object.keys(LABEL))
-const DUPLICATES = [['dataProvider', 'provider'], ['license', 'licence'], ['geometryType', 'agolGeometryType'],
-  ['crs', 'agolSpatialReference'], ['boundingBox', 'agolExtent'], ['dataqualityNotes', 'qualityNotes'],
-  ['dataqualityNotes', 'dataQualityNotes'], ['spatialResolution', 'agolSpatialResolution']]
 const GROUP_HINTS = [['Coverage', /extent|region|admin|bbox|bounding|coverage|temporal|period|start|end/],
   ['Spatial', /crs|coordinate|reference ?system|geometry|resolution|scale|projection|epsg|record ?count/],
   ['Quality & lineage', /method|lineage|quality|accuracy|validation|source ?imagery|standard|created|modified/],
@@ -182,10 +190,11 @@ const publicProps = (ext, allowList) => {
   }
   return out
 }
-const metaLabel = (k, defs) => {
-  if (LABEL[k]) return LABEL[k].label
+const metaLabel = (k, defs, table = false) => {
+  if (table && LABEL[k]) return LABEL[k].label
   const d = defs[k]
   if (d?.label && d.label !== k) return d.label
+  if (LABEL[k]) return LABEL[k].label
   const s = k.replace(/^(agol|geohub)(?=[A-Z])/, '').replace(/(?<=[a-z0-9])(?=[A-Z])|_/g, ' ').trim()
   return s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : k
 }
@@ -218,15 +227,16 @@ const notInDescription = (props, description) => {
 }
 const metadata = (ext, defs, allowList = false) => {
   const props = publicProps(ext, allowList)
-  for (const [keep, drop] of DUPLICATES) if (props[keep]) delete props[drop]
+  const seen = new Set()
   return Object.entries(props)
     .map(([k, v]) => {
-      const label = metaLabel(k, defs)
+      const label = metaLabel(k, defs, allowList)
       return { key: k, label, value: metaValue(k, v), group: metaGroup(k, label), hint: defs[k]?.hint || null }
     })
     .filter((p) => p.value)
     .sort((a, b) => ((LABEL[a.key]?.order ?? 1000 + (defs[a.key]?.order ?? 999)) - (LABEL[b.key]?.order ?? 1000 + (defs[b.key]?.order ?? 999)))
       || a.label.localeCompare(b.label))
+    .filter((p) => !allowList || (!seen.has(p.label) && seen.add(p.label)))   // one per fact
 }
 // Classification tags shown on a column, each with its description (not glossary terms, not PII / Tier
 // tags and never a hiding level). The tag label's own description, else the tag itself, read once.
@@ -368,7 +378,7 @@ const main = async () => {
         title: t.displayName || t.name,
         classification: level,
         glossary: await glossaryOf(t),
-        properties: notInDescription(metadata(t.extension, tableDefs, true), t.description),
+        properties: metadata(t.extension, tableDefs, true),        // View More Metadata: the public fields only
         columns,                                    // only the Public columns
       }
     }
@@ -414,7 +424,7 @@ const main = async () => {
 // --explain: every custom property of one dataset and what happens to it
 function explain(t, why, defs) {
   const ext = t.extension || {}
-  const published = new Map(notInDescription(metadata(ext, defs, true), t.description).map((p) => [p.key, p]))
+  const published = new Map(metadata(ext, defs, true).map((p) => [p.key, p]))
   const all = new Map(metadata(ext, defs, true).map((p) => [p.key, p]))
   console.log(`\n=== ${t.displayName || t.name}\n    ${t.fullyQualifiedName}`)
   console.log(`    Public portal: ${why ? 'LEFT OUT - ' + why : 'PUBLISHED'}`)

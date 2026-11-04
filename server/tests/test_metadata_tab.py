@@ -1,4 +1,4 @@
-"""Metadata tab: custom properties that the description already states are not repeated."""
+"""Metadata tab: only the public table fields, by display name; column properties under Details."""
 import os
 import sys
 
@@ -13,16 +13,13 @@ EXT = {"dataProvider": "RURA", "updateFrequency": "Irregular/one-off", "productT
        "crs": "EPSG:4326", "geohubCataloguedBy": "someone"}
 
 
-def test_description_repeats_are_dropped(monkeypatch):
+def test_table_fields_use_display_names_in_order(monkeypatch):
+    """View More Metadata: the table's custom properties, by display name, none dropped for the description."""
     monkeypatch.setattr(P, "_prop_defs", lambda entity="table": {})
-    keys = [p["key"] for p in P._without_description_repeats(P._public_metadata(EXT), DESC)]
-    assert keys == ["productType", "crs"]
-
-
-def test_without_description_everything_public_stays(monkeypatch):
-    monkeypatch.setattr(P, "_prop_defs", lambda entity="table": {})
-    keys = {p["key"] for p in P._without_description_repeats(P._public_metadata(EXT), "")}
-    assert keys == {"dataProvider", "updateFrequency", "productType", "methodology", "crs"}
+    props = P._public_metadata(EXT)
+    assert [p["label"] for p in props] == ["Coordinate reference system", "Data Provider", "Methodology",
+                                           "Product type", "Frequency"]
+    assert not any(p["label"].lower().startswith("agol") for p in props)
 
 
 def test_only_allow_listed_table_properties_are_published(monkeypatch):
@@ -37,7 +34,8 @@ def test_only_allow_listed_table_properties_are_published(monkeypatch):
                                "Decision: returned to provider; stays Internal.",
            "methodology": "**Processing** (reconstructed; confirm with the producer). Points joined to villages."}
     props = {p["key"]: p["value"] for p in P._public_metadata(ext)}
-    assert set(props) == {"dataProvider", "agolRecordCount", "dataqualityNotes", "methodology"}
+    assert set(props) == {"dataProvider", "agolRecordCount", "dataqualityNotes", "methodology",
+                          "agolKind", "agolVisibleScale"}          # Kind and Visible Scale are public fields
     assert props["agolRecordCount"] == "5,982,862"
     assert "Decision" not in props["dataqualityNotes"] and "confirm" not in props["dataqualityNotes"]
     assert props["dataqualityNotes"].startswith("**Known issues**\n- Province misspelled")

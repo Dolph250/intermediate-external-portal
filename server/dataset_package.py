@@ -48,8 +48,8 @@ INTERNAL = {p.strip() for p in os.environ.get(
 # Custom properties that describe people or internal workflow: never in a download.
 PRIVATE = {"agolItemId", "agolUrl", "agolOwner", "geohubCataloguedBy", "geohubUpdatedBy", "isReady",
            "portalStatus", "coverImage",
-           # internal ArcGIS plumbing: how the layer is shared / drawn inside RSA, not facts about the data
-           "agolSharing", "agolLayerId", "agolKind", "agolVisibleScale"}
+           # internal ArcGIS plumbing: where the layer lives and how it is shared inside RSA
+           "agolSharing", "agolLayerId"}
 _PRIVATE_RX = re.compile(r"email|phone|contact|token|password|secret|user|cataloguedby|updatedby|owner"
                          r"|internal|credential|apikey|api_key|comment|reviewer|steward|confirm", re.I)
 # (qualityNotes, methodology, lineage ... are framework metadata and stay public)
@@ -64,16 +64,51 @@ def _scrub(v):
 
 
 # Table-level custom properties that may be published (allow-list; the same list as
-# web/scripts/export-metadata.mjs). Url, Item ID, Layer ID, Kind, Owner, Sharing, GH Catalogued /
-# Updated By, Is Ready, Visible Scale and any property not listed here stay internal.
-PUBLIC_TABLE_PROPERTIES = {
-    "dataProvider", "featureType", "productType", "agolSummary", "datasetVersion", "fileFormat",
-    "updateFrequency", "agolTags", "agolTermsOfUse", "license", "licence", "agolCredits",
-    "adminLevel", "region", "agolExtent", "boundingBox", "temporalStart", "temporalEnd",
-    "agolGeometryType", "geometryType", "agolSpatialReference", "crs", "agolSpatialResolution",
-    "spatialResolution", "agolScale", "agolRecordCount", "methodology", "lineage",
-    "dataqualityNotes", "dataQualityNotes", "qualityNotes", "agolMetadataStandard", "agolCreated", "agolModified",
-} | {p.strip() for p in os.environ.get("PUBLIC_EXTRA_PROPERTIES", "").split(",") if p.strip()}
+# web/scripts/export-metadata.mjs and public_api.py): (key, display name, group), in display order.
+# This is what "View More Metadata" shows and what a download's metadata (JSON / TXT / README)
+# holds, under the display name, never the internal key (no "agol..." names for the public).
+# Several keys can carry the same fact (an older or ArcGIS name): the first one with a value wins.
+# Url, Item ID, Layer ID, Owner, Sharing, GH Catalogued / Updated By, Is Ready, licence, lineage
+# and any property not listed here stay internal.
+PUBLIC_TABLE_FIELDS = [
+    ("adminLevel", "Spatial extent – Administrative level", "Coverage"),
+    ("agolCreated", "Created", "Quality & lineage"),
+    ("agolCredits", "Credits", "Use & licence"),
+    ("agolKind", "Kind", "General"),
+    ("agolExtent", "Spatial extent – Bounding box", "Coverage"),
+    ("boundingBox", "Spatial extent – Bounding box", "Coverage"),
+    ("agolGeometryType", "Geometry type", "Spatial"),
+    ("geometryType", "Geometry type", "Spatial"),
+    ("agolMetadataStandard", "Metadata Standard", "Quality & lineage"),
+    ("agolModified", "Modified", "Quality & lineage"),
+    ("agolRecordCount", "Record Count", "Spatial"),
+    ("agolScale", "Scale", "Spatial"),
+    ("agolSpatialReference", "Coordinate reference system", "Spatial"),
+    ("crs", "Coordinate reference system", "Spatial"),
+    ("agolSpatialResolution", "Spatial Resolution", "Spatial"),
+    ("spatialResolution", "Spatial Resolution", "Spatial"),
+    ("agolSummary", "Summary", "General"),
+    ("agolTags", "Theme", "General"),
+    ("agolTermsOfUse", "Terms Of Use", "Use & licence"),
+    ("agolVisibleScale", "Visible Scale", "Spatial"),
+    ("dataProvider", "Data Provider", "General"),
+    ("dataqualityNotes", "Data quality notes", "Quality & lineage"),
+    ("dataQualityNotes", "Data quality notes", "Quality & lineage"),
+    ("qualityNotes", "Data quality notes", "Quality & lineage"),
+    ("datasetVersion", "Version", "General"),
+    ("methodology", "Methodology", "Quality & lineage"),
+    ("region", "Spatial extent – Region", "Coverage"),
+    ("temporalEnd", "Temporal extent – End", "Coverage"),
+    ("temporalStart", "Temporal extent – Start", "Coverage"),
+    ("productType", "Product type", "General"),
+    ("updateFrequency", "Frequency", "General"),
+    ("fileFormat", "Data format", "General"),
+    ("featureType", "Feature Type", "General"),
+]
+FIELD_LABEL = {k: label for k, label, _ in PUBLIC_TABLE_FIELDS}
+FIELD_GROUP = {k: group for k, _, group in PUBLIC_TABLE_FIELDS}
+PUBLIC_TABLE_PROPERTIES = set(FIELD_LABEL) | {
+    p.strip() for p in os.environ.get("PUBLIC_EXTRA_PROPERTIES", "").split(",") if p.strip()}
 
 
 def source_label(service):
@@ -103,6 +138,81 @@ def public_properties(ext, allow_list=True):
         if v:
             out[k] = v
     return out
+
+
+
+# ---- values as the public reads them ------------------------------------------------------------
+# working notes for the cataloguers ("[confirm]", "(... confirm with WASAC)") and the internal review
+# verdict in quality notes (score, decision, failed checks) are not for the public
+CONFIRM_RX = re.compile(r"\s*\[(confirm|to confirm|tbc|todo)[^\]]*\]", re.I)
+INTERNAL_LINE_RX = re.compile(r"^\s*(\*\*)?(results|decision|review|scorecard)\b|provisional score|"
+                              r"critical checks? failed|returned to provider|stays internal|decision:", re.I)
+
+
+def text_with_lines(text):
+    """HTML -> text that keeps its lines, **bold** and "- " bullets; internal review lines removed."""
+    import html as _h
+    t = str(text or "")
+    t = re.sub(r"(?i)<\s*li[^>]*>", "\n- ", t)
+    t = re.sub(r"(?i)<\s*(br\s*/?|/p|/div|/li|/h\d|/tr)\s*>", "\n", t)
+    t = re.sub(r"(?i)<\s*/?\s*(strong|b)\s*>", "**", t)
+    t = _h.unescape(re.sub(r"<[^>]+>", "", t))
+    lines = [re.sub(r"[ \t]+", " ", x).strip() for x in t.splitlines()]
+    lines = [x for x in lines if not INTERNAL_LINE_RX.search(x)]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def clean_value(key, v, rich=True):
+    """A custom property value ready for the public: no placeholders or cataloguer notes, dates as
+    YYYY-MM-DD, counts with thousands separators. rich=False drops the **bold** marks (JSON / TXT)."""
+    v = text_with_lines(v)
+    if re.match(r"\s*\[(confirm|to confirm|tbc|todo)", v, re.I):   # placeholder still to be confirmed
+        return ""
+    v = re.sub(r"\s*\([^()]*\bconfirm\b[^()]*\)", "", v, flags=re.I)
+    v = CONFIRM_RX.sub("", v).strip(" ;,")
+    if key == "agolRecordCount" and v.replace(",", "").isdigit():
+        v = f"{int(v.replace(',', '')):,}"
+    if key in ("agolCreated", "agolModified") and v.isdigit() and len(v) >= 10:   # epoch (ms or s)
+        try:
+            v = time.strftime("%Y-%m-%d", time.gmtime(int(v) / (1000 if len(v) >= 13 else 1)))
+        except (ValueError, OverflowError, OSError):
+            pass
+    return v if rich else v.replace("**", "")
+
+
+def key_label(key):
+    """Display name of a table property: the public list, else made from its name (agolFooBar -> Foo bar)."""
+    if key in FIELD_LABEL:
+        return FIELD_LABEL[key]
+    k = re.sub(r"^(agol|geohub)(?=[A-Z])", "", key)
+    k = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|_", " ", k).strip()
+    return k[:1].upper() + k[1:].lower() if k else key
+
+
+def public_fields(ext, rich=True):
+    """The table's public custom properties: [{key, label, group, value}] in display order, one per
+    fact (the first of several keys with a value wins), labelled with the display name."""
+    props = public_properties(ext)
+    out, seen = [], set()
+    for key, label, group in PUBLIC_TABLE_FIELDS:
+        if label in seen or key not in props:
+            continue
+        v = clean_value(key, props[key], rich)
+        if v:
+            out.append({"key": key, "label": label, "group": group, "value": v})
+            seen.add(label)
+    for key, v in props.items():                     # PUBLIC_EXTRA_PROPERTIES, if any were added
+        if key not in FIELD_LABEL and key_label(key) not in seen:
+            v = clean_value(key, v, rich)
+            if v:
+                out.append({"key": key, "label": key_label(key), "group": "Other", "value": v})
+                seen.add(key_label(key))
+    return out
+
+
+def labelled_properties(ext):
+    """{display name: value} for a download's metadata (plain text, no internal keys)."""
+    return {f["label"]: f["value"] for f in public_fields(ext, rich=False)}
 
 
 def _html_text(text):
@@ -379,7 +489,7 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
     data_file = next(iter(files))
     tags = [t.get("tagFQN") for t in table.get("tags") or [] if t.get("tagFQN")]
     service = table.get("service") or {}
-    ext = public_properties(table.get("extension"))
+    ext = labelled_properties(table.get("extension"))
     plain_desc, summary = description_parts(table.get("description"))
     profile = profile or {}
     columns = []
@@ -400,7 +510,6 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
     meta = {
         "title": table.get("displayName") or table["name"],
         "name": table["name"],
-        "identifier": table.get("fullyQualifiedName"),
         "description": plain_desc,
         "metadataSummary": summary or None,
         "theme": next((t.split(".", 1)[1] for t in tags if t.startswith("Theme.")), None),
@@ -408,7 +517,6 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
         # teams only: a person's name is not handed out with the data
         "owners": [o.get("displayName") or o.get("name") for o in table.get("owners") or [] if o.get("type", "team") == "team"],
         "publisher": PUBLISHER,
-        "source": source_label(service),
         "tableType": table.get("tableType"),
         "lastUpdated": _iso(table["updatedAt"] / 1000) if table.get("updatedAt") else None,
         "landingPage": f"{PORTAL_URL.rstrip('/')}/datasets/{table.get('fullyQualifiedName')}" if PORTAL_URL else None,
@@ -439,6 +547,7 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
         "packageFiles": {
             **files,
             f"{name}_metadata.json": "metadata of the dataset (JSON)",
+            f"{name}_metadata.txt": "the same metadata as plain text (opens in any text editor)",
             f"{name}_attributes.csv": "the attributes (columns / bands) and what they mean (opens in Excel)",
             "README.md": "this description",
         },
@@ -492,19 +601,55 @@ HOW_TO = {
 }
 
 
+def metadata_text(meta):
+    """<name>_metadata.txt: the metadata as plain text, every field under its display name."""
+    rule = "-" * 60
+    out = [meta["title"], "=" * min(max(len(meta["title"]), 20), 80), ""]
+    for label, v in (("Description", meta.get("description")), ("Theme", meta.get("theme")),
+                     ("Tags", _plain(meta.get("tags"))), ("Owners", _plain(meta.get("owners"))),
+                     ("Publisher", meta.get("publisher")), ("Last updated", meta.get("lastUpdated")),
+                     ("Landing page", meta.get("landingPage")), ("Contact", meta.get("contact"))):
+        if v and not (label == "Theme" and "Theme" in (meta.get("properties") or {})):
+            out.append(f"{label}: {v}")
+    props = meta.get("properties") or {}
+    if props:
+        out += ["", "PROPERTIES", rule]
+        for label, v in props.items():
+            v = str(v).strip()
+            out.append(f"{label}:" + (f"\n{v}" if "\n" in v or len(v) > 70 else f" {v}"))
+    d = meta["distribution"]
+    out += ["", "THE DATA", rule, f"File: {d['file']}", f"Format: {d['format']}",
+            f"Records: {d['records']:,}" + (f" of {d['totalRecords']:,}" if d.get("totalRecords") is not None else "")]
+    if d.get("crs"):
+        out.append(f"Coordinate system: {d['crs']}")
+    if d.get("note"):
+        out.append(f"Note: {d['note']}")
+    if meta.get("columns"):
+        out += ["", "COLUMNS", rule]
+        for i, c in enumerate(meta["columns"], 1):
+            out.append(f"{i}. {c['name']} ({c.get('type') or '-'})" + (f": {c['description']}" if c.get("description") else ""))
+    dl = meta.get("download") or {}
+    out += ["", "THIS DOWNLOAD", rule, f"Downloaded at: {dl.get('downloadedAt')}"]
+    for label, k in (("Downloaded by", "downloadedBy"), ("Access request", "accessRequest"),
+                     ("Access valid until", "accessValidUntil")):
+        if dl.get(k):
+            out.append(f"{label}: {dl[k]}")
+    return "\n".join(out) + "\n"
+
+
 def readme(meta):
     """README.md: what the dataset is, what is in the ZIP, the data dictionary, how to open it."""
     name, fmt = meta["name"], meta["distribution"]["format"]      # fmt = the label, e.g. "GeoJSON"
     data_file = meta["distribution"]["file"]
     d, dl = meta["distribution"], meta["download"]
-    out = [f"# {meta['title']}", "", f"`{meta['identifier']}` · published by {meta['publisher']}", ""]
+    out = [f"# {meta['title']}", "", f"Published by {meta['publisher']}", ""]
 
     out += ["## About this dataset", "", (meta["description"] or "No description in the catalogue.").replace("\n", "\n\n"), ""]
     facts = [("Theme", meta.get("theme")), ("Tags", _plain(meta.get("tags"))), ("Owners", _plain(meta.get("owners"))),
-             ("Source system", meta.get("source")), ("Last updated", meta.get("lastUpdated")),
+             ("Last updated", meta.get("lastUpdated")),
              ("Landing page", meta.get("landingPage")), ("Contact", meta.get("contact"))]
     facts += [(k, _plain(v)) for k, v in (meta.get("properties") or {}).items()]
-    facts = [(k, v) for k, v in facts if v]
+    facts = [(k, v) for k, v in facts if v and not (k == "Theme" and "Theme" in (meta.get("properties") or {}))]
     if facts:
         out += ["| | |", "|---|---|", *[f"| **{k}** | {_md(v)} |" for k, v in facts], ""]
 
@@ -558,15 +703,15 @@ def readme(meta):
 
     out += ["## How to open it", "", "| Software | How |", "|---|---|",
             *[f"| {k} | {v} |" for k, v in HOW_TO.get(fmt, HOW_TO["CSV"])(data_file)],
-            f"| Metadata | `{name}_metadata.json` (any JSON reader) |",
+            f"| Metadata | `{name}_metadata.json` (any JSON reader) or `{name}_metadata.txt` (any text editor) |",
             f"| Attributes | `{name}_attributes.csv` (Excel) |", ""]
 
-    lic = next((v for k, v in (meta.get("properties") or {}).items() if k.lower() in ("license", "licence")), None)
+    lic = (meta.get("properties") or {}).get("Terms Of Use")
     year = (meta.get("lastUpdated") or dl["downloadedAt"])[:4]
     out += ["## Licence, citation and terms", "",
-            f"**Licence:** {lic or 'see the dataset page or ask the data owner.'}", "",
+            f"**Licence / terms of use:** {lic or 'see the dataset page or ask the data owner.'}", "",
             f"**Cite as:** {PUBLISHER} ({year}). *{meta['title']}* [{fmt} dataset]. "
-            f"Identifier `{meta['identifier']}`. Downloaded {dl['downloadedAt'][:10]}.", "",
+            f"{meta.get('landingPage') or 'Geospatial Data Portal'}. Downloaded {dl['downloadedAt'][:10]}.", "",
             "This copy was released to the person named below under an approved access request. "
             "Use it for the purpose stated in that request and do not redistribute it without "
             "permission from the data owner.", ""]
@@ -610,6 +755,7 @@ def build_zip(table, fmt, *, features=None, cols=None, rows=None, total=None, re
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"{name}.{fmt}", body.encode("utf-8"))
         z.writestr(f"{name}_metadata.json", json.dumps(meta, indent=2, default=str, ensure_ascii=False).encode("utf-8"))
+        z.writestr(f"{name}_metadata.txt", metadata_text(meta).encode("utf-8"))
         z.writestr(f"{name}_attributes.csv", attributes_csv(meta))
         z.writestr("README.md", readme(meta).encode("utf-8"))
     return out.getvalue(), f"{name}.zip", records
@@ -881,9 +1027,12 @@ def to_xlsx(cols, rows, meta):
     m.append(["Field", "Value"])
     for c in m[1]:
         c.font, c.fill = head, fill
-    for k in ("title", "identifier", "description", "theme", "tags", "owners", "publisher", "source", "lastUpdated",
-              "landingPage"):
-        m.append([k, _plain(meta.get(k))])
+    for k, label in (("title", "Title"), ("description", "Description"), ("theme", "Theme"), ("tags", "Tags"),
+                     ("owners", "Owners"), ("publisher", "Publisher"), ("lastUpdated", "Last updated"),
+                     ("landingPage", "Landing page")):
+        m.append([label, _plain(meta.get(k))])
+    for label, v in (meta.get("properties") or {}).items():      # custom properties, by display name
+        m.append([label, _plain(v)])
     for k, v in (meta.get("distribution") or {}).items():
         m.append([f"distribution: {k}", _plain(v)])
     m.append([])
@@ -1024,6 +1173,7 @@ def build_export(table, fmt, *, features=None, cols=None, rows=None, raster=None
         for n, b in data.items():
             z.writestr(n, b)
         z.writestr(f"{name}_metadata.json", json.dumps(meta, indent=2, default=str, ensure_ascii=False).encode("utf-8"))
+        z.writestr(f"{name}_metadata.txt", metadata_text(meta).encode("utf-8"))
         z.writestr(f"{name}_attributes.csv", attributes_csv(meta))
         z.writestr("README.md", readme(meta).encode("utf-8"))
     return out.getvalue(), f"{name}_{fmt}.zip", records
