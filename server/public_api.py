@@ -1623,6 +1623,7 @@ def request_access(payload: dict = Body(...), authorization: str = Header(defaul
         raise HTTPException(400, "Choose at least one purpose.")
     db_ = access.load()
     if any(r["dataset"] == row["fqn"] and r["email"].lower() == u["email"].lower()
+           and r.get("source") == "public"                 # an internal request is another portal's
            and r["status"] in ("pending", "approved") for r in db_["requests"]):
         raise HTTPException(409, "You already have a request for this dataset. See your profile.")
     entry = {
