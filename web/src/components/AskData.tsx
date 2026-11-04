@@ -55,6 +55,9 @@ function Text({ text }: { text?: any; children?: any }) {
   })
 }
 
+// MCP answers list the datasets they found: each one opens in this portal
+const datasetHref = (fqn: string) => `${import.meta.env.BASE_URL}datasets/${encodeURIComponent(fqn)}`
+
 // ---------------------------------------------------------------- chart (bar / line / pie)
 const PALETTE = ['#009DD7', '#F7941D', '#3BB273', '#7A5CC8', '#E5484D', '#1D7FB0', '#C9A227', '#2BB3A3']
 const fmt = (v) => (Math.abs(v) >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 })
@@ -341,7 +344,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
             <span className="sr-only">Model</span>
             <select value={model} onChange={e => pickModel(e.target.value)}>
               {(avail.length ? avail : [{ id: 'auto', label: 'Auto', available: true },
-                { id: 'gpt', label: 'GPT-4o' }, { id: 'llama', label: 'Llama / Qwen (free)' }]).map(m => (
+                { id: 'gpt', label: 'GPT-4o' }, { id: 'llama', label: 'Llama / Qwen (free)' }, { id: 'mcp', label: 'MCP (catalogue search)' }]).map(m => (
                 <option key={m.id} value={m.id} disabled={m.available === false}>
                   {m.label}{m.available === false ? ' (not set up)' : ''}</option>))}
             </select>
@@ -395,6 +398,10 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
               {t.chart && <Chart spec={t.chart} big={big} />}
               {t.geojson?.features?.length > 0 && <MiniMap geojson={t.geojson} big={big} />}
               {t.rows?.length > 0 && t.columns?.length > 0 && <Rows cols={t.columns} rows={t.rows} total={t.totalRows} big={big} />}
+              {t.datasets?.length > 0 && (
+                <ul className="askd-datasets">{t.datasets.map(d => (
+                  <li key={d.fqn}><a href={datasetHref(d.fqn)}>{d.title}</a>{d.description && <span>{d.description}</span>}</li>))}
+                </ul>)}
               <div className="askd-meta">
                 {t.rows?.length > 0 && (
                   <button type="button" className="askd-link" onClick={() => downloadCsv(t.columns, t.rows, t.title || t.q)}>

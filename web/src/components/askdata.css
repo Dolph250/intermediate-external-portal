@@ -147,3 +147,10 @@ body.askd-lock { overflow: hidden; }
 .askd-past .muted { margin: 4px 0; color: var(--askd-ink-3); font-size: 13px; }
 
 .askd-more { margin: 4px 0 0; font-size: 12px; opacity: .75; }
+
+/* MCP answers: the datasets found in the catalogue, each a link */
+.askd-datasets{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.askd-datasets li{border:1px solid var(--line,#e4e7ec);border-radius:10px;padding:8px 10px;background:var(--card,#fff)}
+.askd-datasets a{font-weight:600;color:var(--brand,#0079A8);text-decoration:none}
+.askd-datasets a:hover{text-decoration:underline}
+.askd-datasets span{display:block;font-size:12.5px;color:var(--ink-3,#667085);margin-top:2px;line-height:1.35}
