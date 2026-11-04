@@ -88,18 +88,45 @@ plt.tight_layout()
 plt.show()`),
 
       code(
-`# Interactive map (works when the dataset has latitude/longitude)
+`# Interactive map (folium): the dataset's own geometry - points, lines or polygons -
+# read with your token; datasets with latitude / longitude columns are drawn from those
 %pip install folium
-import folium
-if lat and lon:
+import json, folium
+from pyodide.http import pyfetch
+
+async def load_geojson():
+    r = await pyfetch(f"{DATASET_URL}/download.geojson?token={TOKEN}")
+    if not r.ok:
+        print(f"No geometry from the server (HTTP {r.status}).")
+        return None
+    return json.loads(await r.string())
+
+gj = await load_geojson()
+feats = [f for f in ((gj or {}).get("features") or []) if f.get("geometry")]
+m = folium.Map(location=[-1.95, 30.06], zoom_start=8, tiles="OpenStreetMap")
+if feats:
+    gj = {"type": "FeatureCollection", "features": feats}
+    keys = [k for k in (feats[0].get("properties") or {}) if all(k in (f.get("properties") or {}) for f in feats[:200])][:6]
+    try:
+        tip = folium.GeoJsonTooltip(fields=keys) if keys else None
+    except Exception:
+        tip = None
+    layer = folium.GeoJson(gj, name=${JSON.stringify(title)},
+                           style_function=lambda f: {"color": "#0079A8", "weight": 2, "fillOpacity": 0.3},
+                           marker=folium.CircleMarker(radius=4, fill=True, color="#0079A8", fill_opacity=0.9),
+                           tooltip=tip)
+    layer.add_to(m)
+    m.fit_bounds(layer.get_bounds())
+    print(f"{len(feats):,} features on the map")
+    display(m)
+elif lat and lon:
     pts = df.dropna(subset=[lat, lon])
-    m = folium.Map(location=[pts[lat].mean(), pts[lon].mean()], zoom_start=9)
     for _, r in pts.iterrows():
-        folium.CircleMarker([r[lat], r[lon]], radius=4,
-                            popup=str(r.iloc[0])).add_to(m)
+        folium.CircleMarker([r[lat], r[lon]], radius=4, popup=str(r.iloc[0])).add_to(m)
+    m.fit_bounds([[pts[lat].min(), pts[lon].min()], [pts[lat].max(), pts[lon].max()]])
     display(m)
 else:
-    print("No latitude/longitude columns in this dataset.")`),
+    print("This dataset has no geometry or latitude / longitude columns to map.")`),
 
       md(
 `## Your analysis
