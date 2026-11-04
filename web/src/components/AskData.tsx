@@ -22,6 +22,11 @@ import { cleanGeojson } from './cleanGeojson'
 const STORE = 'rsa-portal.askdata'
 const read = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} } }
 const write = (v) => { try { localStorage.setItem(STORE, JSON.stringify({ ...read(), ...v })) } catch { /* private mode */ } }
+// readable column captions (folder_path -> Folder path); the raw name stays as a tooltip
+const caption = (k: string) => { const t = String(k || '').replace(/_+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim()
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : k }
+// map pop-ups are HTML: field names and values are escaped
+const escHtml = (v: string) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
 const newSession = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 // Hugeicons (free stroke-rounded set)
@@ -154,7 +159,7 @@ function MiniMap({ geojson, big }: { geojson?: any; big?: any; children?: any })
       pointToLayer: (_, ll) => L.circleMarker(ll, { radius: 5, color: '#fff', weight: 1.5, fillColor: '#009DD7', fillOpacity: .9 }),
       onEachFeature: (f, l) => {
         const p = f.properties || {}
-        const rows = Object.keys(p).slice(0, 8).map(k => `<tr><th>${k}</th><td>${String(p[k] ?? '')}</td></tr>`).join('')
+        const rows = Object.keys(p).slice(0, 8).map(k => `<tr><th title="${escHtml(k)}">${escHtml(caption(k))}</th><td>${escHtml(String(p[k] ?? ''))}</td></tr>`).join('')
         if (rows) l.bindPopup(`<table class="askd-pop">${rows}</table>`)
       },
     }).addTo(map)
@@ -182,7 +187,7 @@ function Rows({ cols, rows, total, big }: { cols?: any; rows?: any; total?: any;
   return (
     <div className="askd-table">
       <table>
-        <thead><tr>{cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
+        <thead><tr>{cols.map(c => <th key={c} title={c}>{caption(c)}</th>)}</tr></thead>
         <tbody>{rows.slice(0, limit).map((r, i) => (
           <tr key={i}>{r.map((v, j) => <td key={j}>{typeof v === 'number' ? fmt(v) : String(v ?? '')}</td>)}</tr>))}
         </tbody>

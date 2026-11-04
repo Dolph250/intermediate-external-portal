@@ -1,4 +1,5 @@
 import L from 'leaflet'
+import { humanize } from '../services/captions'
 
 // FastFeatures: draws tens of thousands of GeoJSON features on ONE canvas, without making a
 // Leaflet object per feature (that is what took seconds). Coordinates are projected once; every
@@ -9,7 +10,7 @@ import L from 'leaflet'
 //   layer.getBounds()
 
 type Feat = GeoJSON.Feature
-export type ColMeta = { unit?: string; tags?: string[]; terms?: string[] }
+export type ColMeta = { unit?: string; tags?: string[]; terms?: string[]; label?: string }
 interface Part { kind: 0 | 1 | 2; xy: Float64Array; rings?: number[] }   // 0 point, 1 line, 2 polygon
 interface Item { f: Feat; parts: Part[]; box: [number, number, number, number] }
 
@@ -233,7 +234,7 @@ export default class FastFeatures extends L.Layer {
         const chips = m ? [...(m.tags || []).map(t => `<span class="pop-tag" title="${esc(t)}">${esc(t.split('.').pop())}</span>`),
                            ...(m.terms || []).map(t => `<span class="pop-term" title="Glossary term ${esc(t)}">${esc(t.split('.').pop())}</span>`)].join('') : ''
         const unit = m?.unit && v !== null && v !== undefined && v !== '' ? ` <i class="pop-unit">${esc(m.unit)}</i>` : ''
-        return `<tr><td>${esc(k)}${chips ? `<div class="pop-chips">${chips}</div>` : ''}</td><td>${esc(v ?? '')}${unit}</td></tr>`
+        return `<tr><td title="${esc(k)}">${esc(m?.label || humanize(k))}${chips ? `<div class="pop-chips">${chips}</div>` : ''}</td><td>${esc(v ?? '')}${unit}</td></tr>`
       }).join('')
     L.popup({ maxWidth: 420 }).setLatLng(e.latlng).setContent(`<div class="pop-wrap"><table class="pop">${rows}</table></div>`).openOn(this._map2)
   }

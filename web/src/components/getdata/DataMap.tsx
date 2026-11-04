@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { captionsFor } from '../../services/captions'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import Icon from '../Icon'
@@ -96,6 +97,8 @@ interface Layer {
 }
 
 export default function DataMap({ d }: { d?: any; children?: any }) {
+  // pop-ups show the catalogue's names for the fields (display name, glossary term), not raw column names
+  const caption = captionsFor(d?.columnList)
   const el = useRef(null)
   const map = useRef<L.Map>(null)
   const base = useRef(null)
@@ -265,7 +268,7 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
       pointToLayer: (_, latlng) => L.circleMarker(latlng, point),
       onEachFeature: (f, l) => {
         const rows = (fields?.length ? fields : Object.keys(f.properties || {}).slice(0, 12))
-          .map((k) => `<tr><th>${esc(k)}</th><td>${esc(f.properties?.[k])}</td></tr>`).join('')
+          .map((k) => `<tr><th title="${esc(k)}">${esc(caption(k))}</th><td>${esc(f.properties?.[k])}</td></tr>`).join('')
         if (rows) l.bindPopup(`<b class="map-popup-title">${esc(name)}</b><table class="map-popup">${rows}</table>`, { maxWidth: 320 })
       },
     } as any).addTo(m)
