@@ -72,6 +72,10 @@ export default function DatasetDetailPage() {
   useEffect(() => {
     setD(null); setError(null); window.scrollTo(0, 0)
     Promise.all([getDataset(fqn), loadSnapshot()]).then(([raw, snap]) => {
+      // an old link with the catalogue identifier: show the public name in the address bar instead
+      if (raw?.fqn && raw.fqn !== fqn) {
+        navigate(`${datasetPath(raw.fqn)}${window.location.search}`, { replace: true }); return
+      }
       if (!isPublicDataset(raw, snap)) {        // not classified Public internally: not on this portal
         setError('That dataset is not published on this portal.'); remove(fqn); return
       }
