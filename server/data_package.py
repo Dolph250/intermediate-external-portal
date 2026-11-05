@@ -822,6 +822,48 @@ def _from_features(feats):
 
 
 # ------------------------------------------------------------------ metadata
+def _public_props(ext):
+    import dataset_package
+    return dataset_package.labelled_properties(ext)
+
+
+def _public_meta(meta):
+    """The metadata as written to metadata.json / metadata.txt / Excel: no internal keys."""
+    return {k: v for k, v in meta.items() if not k.startswith("_")}
+
+
+def metadata_text(meta):
+    """metadata.txt: the metadata as plain text, every field under its display name."""
+    rule = "-" * 60
+    out = [meta["title"], "=" * min(max(len(meta["title"]), 20), 80), ""]
+    for label, k in (("Description", "description"), ("Theme", "theme"), ("Data type", "dataType"),
+                     ("Tags", "tags"), ("Owners", "owners"), ("Publisher", "publisher"),
+                     ("Last updated", "lastUpdated"), ("Dataset page", "datasetUrl"), ("Data format", "dataFormat")):
+        v = meta.get(k)
+        if k == "theme" and "Theme" in (meta.get("properties") or {}):
+            continue                                          # the Theme property says it
+        if isinstance(v, list):
+            v = ", ".join(map(str, v))
+        if v:
+            out.append(f"{label}: {v}")
+    if meta.get("properties"):
+        out += ["", "PROPERTIES", rule]
+        for label, v in meta["properties"].items():
+            v = str(v).strip()
+            out.append(f"{label}:" + (f"\n{v}" if "\n" in v or len(v) > 70 else f" {v}"))
+    if meta.get("columns"):
+        out += ["", "COLUMNS", rule]
+        for i, c in enumerate(meta["columns"], 1):
+            out.append(f"{i}. {c['name']} ({c.get('type') or '-'})" + (f": {c['description']}" if c.get("description") else ""))
+    if meta.get("access"):
+        out += ["", "ACCESS", rule]
+        for k, v in meta["access"].items():
+            if v:
+                out.append(f"{re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', k).capitalize()}: {v}")
+    out += ["", "HOW TO CITE", rule, meta.get("citation") or ""]
+    return "\n".join(out) + "\n"
+
+
 def build_metadata(table, *, title, url, request=None):
     """Everything the catalogue knows about the dataset, plus how to cite it."""
     tags = [t.get("tagFQN", "") for t in table.get("tags") or []]
@@ -835,18 +877,17 @@ def build_metadata(table, *, title, url, request=None):
     meta = {
         "title": title,
         "name": table.get("name"),
-        "identifier": table.get("fullyQualifiedName"),
         "description": _strip_html(table.get("description")),
         "theme": next((t.split(".", 1)[1] for t in tags if t.startswith("Theme.")), "Other"),
         "dataType": data_type,
         "tier": next((t.split(".", 1)[1] for t in tags if t.startswith("Tier.")), None),
         "tags": [t for t in tags if not t.startswith(("Theme.", "Tier.", "DataType."))],
         "owners": [o.get("displayName") or o.get("name") for o in table.get("owners") or []],
-        "sourceSystem": service.get("displayName") or service.get("name"),
         "lastUpdated": _dt.datetime.fromtimestamp(updated / 1000).isoformat(timespec="seconds") if updated else None,
         "columns": [{"name": c.get("name"), "type": c.get("dataTypeDisplay") or c.get("dataType"),
                      "description": _strip_html(c.get("description"))} for c in table.get("columns") or []],
-        "customProperties": table.get("extension") or {},
+        # only the public custom properties, under their display names (dataset_package.PUBLIC_TABLE_FIELDS)
+        "properties": _public_props(table.get("extension")),
         "publisher": INSTITUTION,
         "portal": PORTAL,
         "datasetUrl": url,
@@ -854,6 +895,7 @@ def build_metadata(table, *, title, url, request=None):
                      f"Retrieved {now.strftime('%B')} {now.day}, {now.year}, from {url}"),
         "packagedAt": _dt.datetime.now().isoformat(timespec="seconds"),
     }
+    meta["_fqn"] = table.get("fullyQualifiedName")        # for the API links in README only, never written out
     if request:
         meta["access"] = {
             "reference": request.get("group") or request.get("id"),
@@ -892,12 +934,12 @@ def build_xlsx(data, meta):
     m.append(["Field", "Value"])
     for c in m[1]:
         c.font, c.fill = head, fill
-    simple = {k: v for k, v in meta.items() if k not in ("columns", "customProperties", "access")}
+    simple = {k: v for k, v in meta.items() if k not in ("columns", "properties", "access") and not k.startswith("_")}
     simple["rowCount"] = len(data["rows"])
     for k, v in simple.items():
         m.append([k, ", ".join(map(str, v)) if isinstance(v, list) else ("" if v is None else str(v))])
-    for k, v in (meta.get("customProperties") or {}).items():
-        m.append([f"property: {k}", json.dumps(v) if isinstance(v, (dict, list)) else str(v)])
+    for k, v in (meta.get("properties") or {}).items():          # display names, never internal keys
+        m.append([k, str(v)])
     for k, v in (meta.get("access") or {}).items():
         m.append([f"access: {k}", "" if v is None else str(v)])
     m.append([])
@@ -1005,7 +1047,7 @@ def _api_lines(meta, request):
     if not request or not request.get("token"):
         return []
     api = os.environ.get("ACCESS_PUBLIC_URL", "http://localhost:8030").rstrip("/")
-    fqn = meta.get("identifier")
+    fqn = meta.get("_fqn")
     tok = request["token"]
     until = (_dt.datetime.fromtimestamp(request["expires"]).strftime("%d %B %Y")
              if request.get("expires") else "further notice")
@@ -1043,6 +1085,7 @@ def _readme(meta, files, request=None, notice=None):
     out += ["## Files", "", "| File | Contents |", "|---|---|",
             *[f"| `{f}` | {d} |" for f, d in files],
             "| `metadata.json` | catalogue metadata: description, owners, columns, tags, citation |",
+            "| `metadata.txt` | the same metadata as plain text |",
             "| `README.md` | this file |"]
     if meta.get("dataFormat") == "GeoTIFF":
         r = meta.get("raster") or {}
@@ -1116,7 +1159,8 @@ def build_zip(data, meta, request=None):
                 meta = dict(meta, dataFormat="Excel", rowCount=len(rows))
                 zf.writestr(f"{base}.xlsx", build_xlsx(data, meta))
                 files = [(f"{base}.xlsx", f"{len(rows)} rows: sheet *Data* (the rows) and sheet *Metadata*")]
-        zf.writestr("metadata.json", json.dumps(meta, indent=2, ensure_ascii=False, default=str))
+        zf.writestr("metadata.json", json.dumps(_public_meta(meta), indent=2, ensure_ascii=False, default=str))
+        zf.writestr("metadata.txt", metadata_text(meta))
         zf.writestr("README.md", _readme(meta, files, request))
     return buf.getvalue()
 
@@ -1133,7 +1177,8 @@ def build_unavailable(table, *, title, url, request=None, fqn=None):
     base = safe_name(meta.get("name") or "dataset")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("metadata.json", json.dumps(meta, indent=2, ensure_ascii=False, default=str))
+        zf.writestr("metadata.json", json.dumps(_public_meta(meta), indent=2, ensure_ascii=False, default=str))
+        zf.writestr("metadata.txt", metadata_text(meta))
         zf.writestr("README.md", _readme(meta, [], request, notice=[
             "The data of this dataset could not be read from its source when this file was made. "
             "The Rwanda Space Agency team has been told. Download it again later from **My data access** "

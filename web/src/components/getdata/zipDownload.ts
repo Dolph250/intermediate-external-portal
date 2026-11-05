@@ -6,6 +6,7 @@ import { secureFetch } from '../../store/baseQuery'
 // The "Download" sub-tab: the visitor picks a format in a drop-down and gets <name>_<format>.zip:
 //   <name>.<ext>            the data in the chosen format
 //   <name>_metadata.json    catalogue metadata (JSON)
+//   <name>_metadata.txt     the same metadata as plain text
 //   README.md               the dataset, its columns and how to open the file
 //
 // Formats (mirrors EXPORTS / FORMATS_BY_KIND in server/dataset_package.py):
@@ -210,9 +211,11 @@ function metadata(d, fmt, name, records, access, note, spatial, prof, files: Rec
   const base = `${window.location.origin}${import.meta.env.BASE_URL || '/'}`.replace(/\/$/, '')
   const file = Object.keys(files)[0]
   return {
-    title: d.title || d.name, name: d.name, identifier: d.fqn, description: d.description || '',
+    title: d.title || d.name, name: d.name, description: d.description || '',
     theme: d.theme || null, tags: d.tags || [], owners: d.owners || [], publisher: PUBLISHER,
-    source: d.source || null, provider: d.provider || null,
+    provider: d.provider || null,
+    // the catalogue's public custom properties, by display name (never an internal "agol..." key)
+    properties: Object.fromEntries((d.properties || []).map((p) => [p.label, String(p.value ?? '').replace(/\*\*/g, '')])),
     lastUpdated: d.updatedAt ? new Date(d.updatedAt).toISOString().replace(/\.\d+Z$/, 'Z') : null,
     landingPage: `${base}/datasets/${d.fqn}`,
     spatial,
@@ -228,16 +231,48 @@ function metadata(d, fmt, name, records, access, note, spatial, prof, files: Rec
       usageType: access.usageType || null, purposes: access.purposes || null,
       accessValidUntil: access.expires ? new Date(access.expires * 1000).toISOString().slice(0, 10) : null,
     },
-    packageFiles: { ...files, [`${name}_metadata.json`]: 'metadata of the dataset (JSON)', 'README.md': 'this description' },
+    packageFiles: { ...files, [`${name}_metadata.json`]: 'metadata of the dataset (JSON)',
+      [`${name}_metadata.txt`]: 'the same metadata as plain text (opens in any text editor)', 'README.md': 'this description' },
   }
+}
+
+// <name>_metadata.txt: the same metadata as plain text, every field under its display name
+function metadataText(m) {
+  const rule = '-'.repeat(60), d = m.distribution, dl = m.download
+  const out = [m.title, '='.repeat(Math.min(Math.max(m.title.length, 20), 80)), '']
+  const props = m.properties || {}
+  ;[['Description', m.description], ['Theme', props.Theme ? null : m.theme], ['Tags', plain(m.tags)], ['Owners', plain(m.owners)],
+    ['Publisher', m.publisher], ['Last updated', m.lastUpdated], ['Landing page', m.landingPage]]
+    .forEach(([k, v]) => { if (v) out.push(`${k}: ${v}`) })
+  if (Object.keys(props).length) {
+    out.push('', 'PROPERTIES', rule)
+    Object.entries(props).forEach(([k, v]) => {
+      const s = String(v).trim()
+      out.push(s.includes('\n') || s.length > 70 ? `${k}:\n${s}` : `${k}: ${s}`)
+    })
+  }
+  out.push('', 'THE DATA', rule, `File: ${d.file}`, `Format: ${d.format}`, `Records: ${Number(d.records).toLocaleString('en-US')}`)
+  if (d.crs) out.push(`Coordinate system: ${d.crs}`)
+  if (d.note) out.push(`Note: ${d.note}`)
+  if (m.columns?.length) {
+    out.push('', 'COLUMNS', rule)
+    m.columns.forEach((c, i) => out.push(`${i + 1}. ${c.name} (${c.type || '-'})${c.description ? `: ${c.description}` : ''}`))
+  }
+  out.push('', 'THIS DOWNLOAD', rule, `Downloaded at: ${dl.downloadedAt}`)
+  if (dl.downloadedBy) out.push(`Downloaded by: ${dl.downloadedBy}`)
+  if (dl.accessRequest) out.push(`Access request: ${dl.accessRequest}`)
+  if (dl.accessValidUntil) out.push(`Access valid until: ${dl.accessValidUntil}`)
+  return out.join('\n') + '\n'
 }
 
 function readme(m) {
   const d = m.distribution, dl = m.download, n = (x) => Number(x).toLocaleString('en-US')
-  const out = [`# ${m.title}`, '', `\`${m.identifier}\` · published by ${m.publisher}`, '',
+  const out = [`# ${m.title}`, '', `Published by ${m.publisher}`, '',
     '## About this dataset', '', m.description || 'No description in the catalogue.', '']
-  const facts = [['Theme', m.theme], ['Tags', plain(m.tags)], ['Owners', plain(m.owners)], ['Source system', m.source],
-    ['Provider', m.provider], ['Last updated', m.lastUpdated], ['Landing page', m.landingPage]].filter(([, v]) => v)
+  const props = m.properties || {}
+  const facts = [['Theme', props.Theme ? null : m.theme], ['Tags', plain(m.tags)], ['Owners', plain(m.owners)],
+    ['Provider', props['Data Provider'] ? null : m.provider], ['Last updated', m.lastUpdated], ['Landing page', m.landingPage],
+    ...Object.entries(props)].filter(([, v]) => v)
   if (facts.length) out.push('| | |', '|---|---|', ...facts.map(([k, v]) => `| **${k}** | ${md(v)} |`), '')
   out.push('## What is in this ZIP', '', '| File | Contents |', '|---|---|',
     ...Object.entries(m.packageFiles).map(([f, t]) => `| \`${f}\` | ${md(t)} |`), '',
@@ -278,9 +313,9 @@ function readme(m) {
     '| QGIS | Add Delimited Text Layer, geometry from the `geometry_wkt` column (WKT) |',
     '| ArcGIS Pro | XY Table To Point with the longitude / latitude columns (points) |')
   const year = (m.lastUpdated || dl.downloadedAt).slice(0, 4)
-  out.push(`| Metadata | \`${m.name}_metadata.json\` (any JSON reader) |`, '',
-    '## Licence, citation and terms', '', '**Licence:** see the dataset page or ask the data owner.', '',
-    `**Cite as:** ${PUBLISHER} (${year}). *${m.title}* [${d.format} dataset]. Identifier \`${m.identifier}\`. Downloaded ${dl.downloadedAt.slice(0, 10)}.`, '',
+  out.push(`| Metadata | \`${m.name}_metadata.json\` (any JSON reader) or \`${m.name}_metadata.txt\` (any text editor) |`, '',
+    '## Licence, citation and terms', '', `**Licence / terms of use:** ${props['Terms Of Use'] || 'see the dataset page or ask the data owner.'}`, '',
+    `**Cite as:** ${PUBLISHER} (${year}). *${m.title}* [${d.format} dataset]. ${m.landingPage}. Downloaded ${dl.downloadedAt.slice(0, 10)}.`, '',
     'This copy was released to the person named below under an approved access request. Use it for the purpose stated in that request and do not redistribute it without permission from the data owner.', '',
     '## This download', '', '| | |', '|---|---|', `| **Downloaded at** | ${dl.downloadedAt} |`,
     `| **Downloaded by** | ${md(dl.downloadedBy)} |`, `| **Access request** | ${md(dl.accessRequest)} |`,
@@ -348,6 +383,7 @@ async function buildInBrowser(d, access, fmt) {
   const zipped = zipSync({
     ...out,
     [`${name}_metadata.json`]: strToU8(JSON.stringify(meta, null, 2)),
+    [`${name}_metadata.txt`]: strToU8(metadataText(meta)),
     'README.md': strToU8(readme(meta)),
   }, { level: 6 })
   save(new Blob([zipped as BlobPart], { type: 'application/zip' }), `${name}_${fmt}.zip`)

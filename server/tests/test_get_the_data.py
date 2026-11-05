@@ -91,7 +91,7 @@ def test_zip_download_spatial_layer(apps):
         "id": "r1", "email": "aline@example.org", "usageType": "NON_COMMERCIAL", "purposes": ["ACADEMIA"],
         "dataset": FQN if t == "good" else "other.table"}))
     monkeypatch.setattr(access_api, "log_use", lambda db, req, path, n: logged.append((path, n)))
-    TABLE["extension"] = {"agolItemId": "abc123", "license": "CC BY 4.0"}
+    TABLE["extension"] = {"agolItemId": "abc123", "license": "internal note", "agolTermsOfUse": "CC BY 4.0"}
     try:
         assert acc.get(f"/data/{FQN}/download.zip", params={"token": "bad"}).status_code == 403
         monkeypatch.setattr(access_api, "_agol_features", lambda item, limit: (
@@ -103,12 +103,12 @@ def test_zip_download_spatial_layer(apps):
     assert r.headers["content-type"] == "application/zip"
     assert 'filename="health_facilities.zip"' in r.headers["content-disposition"]
     files = _zip(r)
-    assert set(files) == {"health_facilities.geojson", "health_facilities_metadata.json", "health_facilities_attributes.csv", "README.md"}
+    assert set(files) == {"health_facilities.geojson", "health_facilities_metadata.json", "health_facilities_metadata.txt", "health_facilities_attributes.csv", "README.md"}
     assert len(json.loads(files["health_facilities.geojson"])["features"]) == 12
     meta = json.loads(files["health_facilities_metadata.json"])
-    assert meta["identifier"] == FQN and meta["distribution"]["format"] == "GeoJSON"
+    assert "identifier" not in meta and "source" not in meta and meta["distribution"]["format"] == "GeoJSON"
     assert meta["distribution"]["records"] == 12 and meta["distribution"]["complete"] is True
-    assert meta["properties"] == {"license": "CC BY 4.0"}          # internal agolItemId left out
+    assert meta["properties"] == {"Terms Of Use": "CC BY 4.0"}   # display name; agolItemId and licence stay out
     assert meta["download"]["downloadedBy"] == "aline@example.org"
     assert [c["name"] for c in meta["columns"]][:4] == ["id", "name", "level", "geom"]
     assert meta["spatial"]["geometryTypes"] == {"Point": 12}
@@ -129,7 +129,7 @@ def test_zip_download_table_is_csv(apps):
     monkeypatch.setattr(access_api, "fetch", lambda fqn, limit, offset: (["district", "population"],
                                                                          [["Huye", 381900], ["Gasabo", 879505]], 2))
     files = _zip(acc.get("/data/x.population/download.zip", params={"token": "t"}))
-    assert set(files) == {"population.csv", "population_metadata.json", "population_attributes.csv", "README.md"}
+    assert set(files) == {"population.csv", "population_metadata.json", "population_metadata.txt", "population_attributes.csv", "README.md"}
     assert "min 381900, max 879505" in files["README.md"]
     assert files["population.csv"].lstrip("﻿").splitlines()[1] == "Huye,381900"
     assert json.loads(files["population_metadata.json"])["distribution"]["format"] == "CSV"
@@ -240,7 +240,7 @@ def test_download_map_layer_in_each_format(apps, fmt, data_files):
     assert r.status_code == 200, r.text
     assert f'filename="health_facilities_{fmt}.zip"' in r.headers["content-disposition"]
     files = _zip_bytes(r)
-    assert set(files) == data_files | {"health_facilities_metadata.json", "health_facilities_attributes.csv", "README.md"}
+    assert set(files) == data_files | {"health_facilities_metadata.json", "health_facilities_metadata.txt", "health_facilities_attributes.csv", "README.md"}
     meta = json.loads(files["health_facilities_metadata.json"])
     assert meta["distribution"]["records"] == 12
     assert meta["distribution"]["format"] == {"geojson": "GeoJSON", "shapefile": "Shapefile", "gpkg": "GeoPackage",
@@ -317,7 +317,7 @@ def test_raster_download_and_map_preview(apps, tmp_path, monkeypatch):
     files = _zip_bytes(acc.get("/data/x.ndvi_2024/download/geotiff", params={"token": "t"}))
     assert files["ndvi_2024.tif"] == tif.read_bytes()
     assert "rasterio" in files["README.md"].decode()
-    assert set(files) == {"ndvi_2024.tif", "ndvi_2024_metadata.json", "ndvi_2024_attributes.csv", "README.md"}
+    assert set(files) == {"ndvi_2024.tif", "ndvi_2024_metadata.json", "ndvi_2024_metadata.txt", "ndvi_2024_attributes.csv", "README.md"}
 
     import public_api
     from fastapi.testclient import TestClient

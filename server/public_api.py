@@ -519,38 +519,11 @@ def _theme(tags):
     return "Other"
 
 
-# Custom properties shown on the Metadata tab: (key, friendly label, group), in display order.
-# Anything not listed is still shown (in "Other") with a label made from its name, unless it is
-# private: dataset_package.public_properties drops people, accounts, contacts and internal fields.
-# The framework names follow the GeoHub Minimum Metadata Profile (core 1-15, geospatial 16-19).
-PUBLIC_META_LABELS = [
-    ("dataProvider", "Data provider", "General"), ("featureType", "Feature type", "General"),
-    ("productType", "Product type", "General"), ("agolSummary", "Summary", "General"),
-    ("datasetVersion", "Version", "General"), ("fileFormat", "Data format", "General"),
-    ("updateFrequency", "Update frequency", "General"), ("agolTags", "Keywords", "General"),
-    ("agolTermsOfUse", "Terms of use", "Use & licence"), ("license", "Licence", "Use & licence"),
-    ("licence", "Licence", "Use & licence"), ("agolCredits", "Credits", "Use & licence"),
-    ("adminLevel", "Administrative level", "Coverage"), ("region", "Region", "Coverage"),
-    ("agolExtent", "Bounding box (W, S, E, N)", "Coverage"), ("boundingBox", "Bounding box (W, S, E, N)", "Coverage"),
-    ("temporalStart", "Time period start", "Coverage"), ("temporalEnd", "Time period end", "Coverage"),
-    ("agolGeometryType", "Geometry type", "Spatial"), ("geometryType", "Geometry type", "Spatial"),
-    ("agolSpatialReference", "Coordinate reference system", "Spatial"), ("crs", "Coordinate reference system", "Spatial"),
-    ("agolSpatialResolution", "Spatial resolution", "Spatial"), ("spatialResolution", "Spatial resolution", "Spatial"),
-    ("agolScale", "Scale", "Spatial"), ("agolRecordCount", "Number of features", "Spatial"),
-    ("methodology", "Methodology", "Quality & lineage"), ("lineage", "Lineage", "Quality & lineage"),
-    ("dataqualityNotes", "Data quality notes", "Quality & lineage"), ("dataQualityNotes", "Data quality notes", "Quality & lineage"),
-    ("qualityNotes", "Data quality notes", "Quality & lineage"),
-    ("agolMetadataStandard", "Metadata standard", "Quality & lineage"),
-    ("agolCreated", "Created", "Quality & lineage"), ("agolModified", "Last modified", "Quality & lineage"),
-]
+# "View More Metadata" shows ONLY the table-level custom properties in
+# dataset_package.PUBLIC_TABLE_FIELDS (27 fields: Spatial extent, Created, Credits, Kind, ...), under
+# their display names. Column-level metadata is on each column's "Details".
 META_GROUPS = ["General", "Use & licence", "Coverage", "Spatial", "Quality & lineage", "Other"]
-_META_LABEL = {k: (label, group) for k, label, group in PUBLIC_META_LABELS}
-_META_ORDER = {k: i for i, (k, _, _) in enumerate(PUBLIC_META_LABELS)}
-_DUPLICATES = [("dataProvider", "provider"), ("license", "licence"), ("geometryType", "agolGeometryType"),
-               ("crs", "agolSpatialReference"), ("boundingBox", "agolExtent"), ("dataqualityNotes", "qualityNotes"),
-               ("dataqualityNotes", "dataQualityNotes"), ("spatialResolution", "agolSpatialResolution")]
-# working notes for the cataloguers ("[confirm]", "[confirm with WASAC]") are not for the public
-_CONFIRM_RX = re.compile(r"\s*\[(confirm|to confirm|tbc|todo)[^\]]*\]", re.I)
+_CONFIRM_RX = access.dataset_package.CONFIRM_RX
 
 
 # The custom property definitions in Collate (Settings > Custom Properties > Table / Column):
@@ -579,47 +552,10 @@ def _prop_defs(entity="table"):
 
 
 def _meta_label(key, defs=None):
-    if key in _META_LABEL:
-        return _META_LABEL[key][0]
     d = (defs or {}).get(key) or {}
-    if d.get("label") and d["label"] != key:          # the display name given in Collate
-        return d["label"]
-    k = re.sub(r"^(agol|geohub)(?=[A-Z])", "", key)             # agolFooBar -> FooBar
-    k = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|_", " ", k).strip()
-    return k[:1].upper() + k[1:].lower() if k else key
-
-
-# the internal review verdict in quality notes (score, decision, failed checks) is not for the public
-_INTERNAL_LINE = re.compile(r"^\s*(\*\*)?(results|decision|review|scorecard)\b|provisional score|"
-                            r"critical checks? failed|returned to provider|stays internal|decision:", re.I)
-
-
-def _text_with_lines(text):
-    t = str(text or "")
-    t = re.sub(r"(?i)<\s*li[^>]*>", "\n- ", t)
-    t = re.sub(r"(?i)<\s*(br\s*/?|/p|/div|/li|/h\d|/tr)\s*>", "\n", t)
-    t = re.sub(r"(?i)<\s*/?\s*(strong|b)\s*>", "**", t)
-    t = html.unescape(re.sub(r"<[^>]+>", "", t))
-    lines = [re.sub(r"[ \t]+", " ", x).strip() for x in t.splitlines()]
-    lines = [x for x in lines if not _INTERNAL_LINE.search(x)]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
-
-
-def _meta_value(key, v):
-    v = _text_with_lines(v)
-    if re.match(r"\s*\[(confirm|to confirm|tbc|todo)", v, re.I):   # placeholder still to be confirmed
-        return ""
-    v = re.sub(r"\s*\([^()]*\bconfirm\b[^()]*\)", "", v, flags=re.I)        # "(... confirm with the producer)"
-    v = _CONFIRM_RX.sub("", v).strip(" ;,")
-    if key == "agolRecordCount" and v.isdigit():
-        v = f"{int(v):,}"
-    if key in ("agolCreated", "agolModified") and v.isdigit() and len(v) >= 10:   # epoch (ms or s)
-        try:
-            n = int(v) / (1000 if len(v) >= 13 else 1)
-            v = time.strftime("%Y-%m-%d", time.gmtime(n))
-        except (ValueError, OverflowError, OSError):
-            pass
-    return v
+    if key not in access.dataset_package.FIELD_LABEL and d.get("label") and d["label"] != key:
+        return d["label"]                                   # a column property: its display name in Collate
+    return access.dataset_package.key_label(key)
 
 
 _GROUP_HINTS = [("Coverage", r"extent|region|admin|bbox|bounding|coverage|temporal|period|start|end"),
@@ -629,30 +565,28 @@ _GROUP_HINTS = [("Coverage", r"extent|region|admin|bbox|bounding|coverage|tempor
 
 
 def _meta_group(key, label):
-    if key in _META_LABEL:
-        return _META_LABEL[key][1]
     text = f"{re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', key)} {label}".lower()
     return next((g for g, rx in _GROUP_HINTS if re.search(rx, text)), "Other")
 
 
 def _public_metadata(ext, entity="table"):
-    """[{key, label, value, group, hint}] for the Metadata tab - only properties safe for the public
-    portal, labelled and ordered as in the internal catalogue's custom property definitions."""
-    props = access.dataset_package.public_properties(ext, allow_list=(entity == "table"))
-    for keep, drop in _DUPLICATES:                                # same fact under an older / ArcGIS name
-        if props.get(keep):
-            props.pop(drop, None)
+    """[{key, label, value, group, hint}] for the Metadata tab.
+    table: only the fields of dataset_package.PUBLIC_TABLE_FIELDS, by display name, in that order.
+    column: every column property that is safe for the public (shown under the column's Details)."""
+    D = access.dataset_package
     try:
-        defs = _prop_defs(entity) if props else {}
+        defs = _prop_defs(entity) if ext else {}
     except Exception:                                             # noqa: BLE001
         defs = {}
-    out = [{"key": k, "label": _meta_label(k, defs), "value": _meta_value(k, v),
+    if entity == "table":
+        return [dict(f, hint=(defs.get(f["key"]) or {}).get("hint") or None) for f in D.public_fields(ext)]
+    props = D.public_properties(ext, allow_list=False)
+    out = [{"key": k, "label": _meta_label(k, defs), "value": D.clean_value(k, v),
             "group": None, "hint": (defs.get(k) or {}).get("hint") or None} for k, v in props.items()]
     for p in out:
         p["group"] = _meta_group(p["key"], p["label"])
     out = [p for p in out if p["value"]]
-    big = len(_META_ORDER) + 1000
-    out.sort(key=lambda p: (_META_ORDER.get(p["key"], big + (defs.get(p["key"]) or {}).get("order", 999)), p["label"]))
+    out.sort(key=lambda p: ((defs.get(p["key"]) or {}).get("order", 999), p["label"]))
     return out
 
 
@@ -724,9 +658,7 @@ def metadata_report(fqn):
     "show-metadata" command, so a steward can see at once why something is or is not public)."""
     t = _om(f"tables/name/{requests.utils.quote(fqn, safe='')}", {"fields": "tags,extension,columns"})
     ext = t.get("extension") or {}
-    repeated = {p["key"] for p in _public_metadata(ext)} - {p["key"] for p in
-                _without_description_repeats(_public_metadata(ext), t.get("description"))}
-    shown = {p["key"]: p for p in _without_description_repeats(_public_metadata(ext), t.get("description"))}
+    shown = {p["key"]: p for p in _public_metadata(ext)}
     lines = [f"Dataset: {t.get('displayName') or t['name']}  ({fqn})",
              f"Public portal: {'PUBLISHED' if publish_blocker(t) is None else 'HIDDEN - ' + publish_blocker(t)}",
              f"Marked Public by: {', '.join(access.public_signals(t)) or 'nothing'}",
@@ -736,7 +668,7 @@ def metadata_report(fqn):
             lines.append(f"  SHOWN   {shown[k]['label']}: {shown[k]['value'][:90]}")
         else:
             why = ("private / internal field" if k not in access.dataset_package.public_properties({k: v})
-                   else "already in the description" if k in repeated else "empty, placeholder or duplicate")
+                   else "empty, placeholder or duplicate")
             lines.append(f"  hidden  {k}  ({why})")
     hide = access.hidden_columns(t)
     cols = t.get("columns") or []
@@ -1167,8 +1099,8 @@ def dataset(fqn: str, authorization: str = Header(default="")):
     detail["descriptionBlocks"] = _blocks(t.get("description"))
     detail["provider"] = _provider(t.get("extension"))
     detail["arcgis"] = bool((t.get("extension") or {}).get("agolItemId"))
-    # Metadata tab: safe custom properties, minus what the description already says
-    detail["properties"] = _without_description_repeats(_public_metadata(t.get("extension")), t.get("description"))
+    # "View More Metadata": the table's public custom properties (PUBLIC_TABLE_FIELDS), by display name
+    detail["properties"] = _public_metadata(t.get("extension"))
     detail["metadataGroups"] = META_GROUPS
     detail["glossary"] = _glossary(t)
     detail["access"] = access_info(t)                   # classification, from the internal catalogue
