@@ -154,7 +154,7 @@ function MiniMap({ geojson, big }: { geojson?: any; big?: any; children?: any })
   const box = useRef(null)
   useEffect(() => {
     if (!geojson?.features?.length || !box.current) return
-    const map = L.map(box.current, { zoomControl: true, attributionControl: true })
+    const map = L.map(box.current, { zoomControl: true, attributionControl: true, preferCanvas: true })
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
       { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map)
     const layer = L.geoJSON(cleanGeojson(geojson) as any, {
