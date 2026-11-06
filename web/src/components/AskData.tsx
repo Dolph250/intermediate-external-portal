@@ -166,8 +166,21 @@ function MiniMap({ geojson, big }: { geojson?: any; big?: any; children?: any })
         if (rows) l.bindPopup(`<table class="askd-pop">${rows}</table>`)
       },
     }).addTo(map)
-    try { map.fitBounds(layer.getBounds(), { padding: [16, 16], maxZoom: 15 }) } catch { map.setView([-1.95, 29.9], 8) }
-    return () => { map.remove() }
+    const fit = () => {
+      try { map.fitBounds(layer.getBounds(), { padding: [16, 16], maxZoom: 15 }) } catch { map.setView([-1.95, 29.9], 8) }
+    }
+    fit()
+    // the chat panel can be widened, maximised or opened after the map was made: without this the map
+    // keeps its first size and the rest of the box stays grey
+    const node = box.current
+    let w = node.clientWidth
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize()
+      if (Math.abs(node.clientWidth - w) > 40) { w = node.clientWidth; fit() }
+    })
+    ro.observe(node)
+    const t = setTimeout(() => { map.invalidateSize(); fit() }, 250)
+    return () => { clearTimeout(t); ro.disconnect(); map.remove() }
   }, [geojson])
   return <div ref={box} className="askd-map" style={{ height: big ? 380 : 230 }} />
 }
