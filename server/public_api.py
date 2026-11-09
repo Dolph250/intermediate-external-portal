@@ -1089,7 +1089,8 @@ def find(fqn, authorization="", session=""):
                         {"fields": "owners,tags,columns,extension"})
             except HTTPException:
                 raise HTTPException(404, "That dataset could not be found in the catalogue.")
-            hit = (time.time(), {**_shape(t), "granted": True})
+            # shown to this visitor like a published dataset: page, preview, map and download
+            hit = (time.time(), {**_shape(t), "granted": True, "published": True})
             _granted_rows[fqn] = hit
         return hit[1]
     raise HTTPException(404, "That dataset is not published on this portal.")

@@ -52,8 +52,8 @@ export default function HeroSlider({ datasets = [], stats }: { datasets?: any; s
                   <>
                     <span className="hero-badge"><Icon name="satellite" size={15} /> Rwanda Space Agency</span>
                     <h1>Geospatial Data Portal</h1>
-                    <p>Trusted geospatial data for Rwanda: infrastructure, boundaries, transport,
-                       water and services, documented and ready to use.</p>
+                    <p>Rwanda's national platform for sharing geospatial data: datasets from many sectors and
+                       institutions in one searchable place, to support informed decision-making.</p>
                     <div className="hero-actions">
                       <Link to="/datasets" className="btn btn-light">Explore datasets <Icon name="arrow" size={16} /></Link>
                       <RequestDataButton className="btn btn-light" openKey="home" />

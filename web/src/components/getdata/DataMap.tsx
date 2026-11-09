@@ -375,8 +375,10 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
       const lb = bounds.current.get(l) || o?.getBounds?.()
       if (lb?.isValid()) b = b ? b.extend(lb) : L.latLngBounds(lb.getSouthWest(), lb.getNorthEast())
     }
-    if (b?.isValid()) m.fitBounds(b, { padding: [24, 24], maxZoom: 15 })
-    else m.fitBounds(RWANDA)
+    // fly (an animation) so the button visibly does something, even from a nearby view
+    const target = b?.isValid() ? b : L.latLngBounds(RWANDA as any)
+    m.stop()
+    m.flyToBounds(target, { padding: [24, 24], maxZoom: 15, duration: 0.6 })
   }
   const layersRefOr = (ids?: string[]) => ids || layersRef.current.filter((l) => l.visible).map((l) => l.id)
 

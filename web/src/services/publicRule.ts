@@ -46,7 +46,7 @@ const updatedMs = (d: any) => {
 /** true when the website may show this dataset */
 export const isPublicDataset = (d: any, snap?: Snapshot | null): boolean => {
   if (!d) return false
-  if (d.published === true) return true                         // the server already decided
+  if (d.published === true || d.granted === true) return true   // the server decided (or: approved for this visitor)
   if (snap) {
     if (snap.datasets[d.fqn]) return true
     // changed in the catalogue after the snapshot was taken: judge by its tags until the next export
