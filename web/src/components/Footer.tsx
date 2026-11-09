@@ -29,7 +29,7 @@ export default function Footer() {
         <div><h4 className="u-green">Services</h4>
           <ul><li><Link to="/datasets">Data search</Link></li><li><Link to="/datasets?sort=downloads">Popular data</Link></li>
               <li><Link to="/profile?tab=access">Request a dataset</Link></li>
-              <li><a href={`${import.meta.env.BASE_URL}docs/user-guide.pdf?v=2026-11`} target="_blank" rel="noreferrer"
+              <li><a href={`${import.meta.env.BASE_URL}docs/user-guide.pdf?v=2026-11-09`} target="_blank" rel="noreferrer"
                      title="User guide: find, view, request and use Rwanda's geospatial data (PDF)">User guide (PDF)</a></li></ul></div>
         <div><h4 className="u-orange">Account</h4>
           <ul><li><Link to="/signin">Sign in</Link></li><li><Link to="/signup">Sign up</Link></li>
