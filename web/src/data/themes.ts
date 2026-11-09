@@ -13,7 +13,7 @@ export const THEMES = {
   Environment:    { label: 'Environment',     color: '#4E9A2E', image: `${BASE}slides/environment.jpg`, icon: 'leaf' },
   Agriculture:    { label: 'Agriculture',     color: '#9A8A12', image: `${BASE}slides/agriculture.jpg`, icon: 'plant' },
   Buildings:      { label: 'Buildings',       color: '#B4532A', image: `${BASE}slides/buildings.jpg`,   icon: 'building' },
-  Imagery:        { label: 'Imagery',         color: '#2E7D4F', image: `${BASE}slides/other.jpg`,       icon: 'satellite' },
+  Imagery:        { label: 'Imagery',         color: '#2E7D4F', image: `${BASE}slides/imagery.jpg`,       icon: 'satellite' },
   Other:          { label: 'Other',           color: '#5C6B7A', image: `${BASE}slides/other.jpg`,       icon: 'satellite' },
 }
 // Catalogue tag names however they are spelled (Theme.boundary, Theme.Social_Services, Theme.Minerals ...)
