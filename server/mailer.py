@@ -39,6 +39,21 @@ for _stream in (sys.stdout, sys.stderr):       # never fail on "—" or "é" in 
 from email.message import EmailMessage
 
 
+def _tls():
+    """TLS for the mail server. SMTP_TLS_VERIFY=0 accepts a certificate that does not match (a mail
+    server reached by its IP address, e.g. RSA's 197.243.27.181): the connection is still encrypted."""
+    ctx = ssl.create_default_context()
+    if os.environ.get("SMTP_TLS_VERIFY", "1").strip().lower() in ("0", "false", "no", "off"):
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def _tls_name(c):
+    """The name on the mail server's certificate (SMTP_TLS_NAME) when SMTP_HOST is an IP address."""
+    return (os.environ.get("SMTP_TLS_NAME") or "").strip() or c["host"]
+
+
 def _cfg():
     return {
         "host": os.environ.get("SMTP_HOST", ""),
@@ -238,10 +253,11 @@ def _check_smtp():
         return "email: OFF (SMTP_HOST not set) - emails are only printed in this window, nobody receives them"
     try:
         if c["port"] == 465:
-            server = smtplib.SMTP_SSL(c["host"], 465, timeout=15, context=ssl.create_default_context())
+            server = smtplib.SMTP_SSL(c["host"], 465, timeout=15, context=_tls())
         else:
             server = smtplib.SMTP(c["host"], c["port"], timeout=15)
-            server.starttls(context=ssl.create_default_context())
+            server._host = _tls_name(c)
+            server.starttls(context=_tls())
         with server:
             if c["user"]:
                 server.login(c["user"], c["password"])
@@ -283,10 +299,11 @@ def send(to, subject, text, html_body=None, cc=None):
     try:
         if c["port"] == 465:
             server = smtplib.SMTP_SSL(c["host"], 465, timeout=20,
-                                      context=ssl.create_default_context())
+                                      context=_tls())
         else:
             server = smtplib.SMTP(c["host"], c["port"], timeout=20)
-            server.starttls(context=ssl.create_default_context())
+            server._host = _tls_name(c)
+            server.starttls(context=_tls())
         with server:
             if c["user"]:
                 server.login(c["user"], c["password"])
