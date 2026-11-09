@@ -1097,6 +1097,65 @@ def find(fqn, authorization="", session=""):
 
 
 # ================================================================== usage figures
+_contacts = {}
+
+
+def _owner_email(kind, name):
+    """E-mail of a catalogue user or team (cached an hour); None when it has none."""
+    key = (kind, name)
+    hit = _contacts.get(key)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    email = None
+    try:
+        e = _om(f"{'teams' if kind == 'team' else 'users'}/name/{requests.utils.quote(name, safe='')}", {})
+        email = e.get("email") or None
+    except Exception:                                  # noqa: BLE001 - no e-mail rather than no page
+        pass
+    _contacts[key] = (time.time(), email)
+    return email
+
+
+def _contact(t):
+    """{name, email} of the dataset's first owner; RSA's general address when there is none."""
+    fallback = {"name": os.environ.get("PUBLIC_CONTACT_NAME", "Rwanda Space Agency"),
+                "email": os.environ.get("PUBLIC_CONTACT_EMAIL", "info@space.gov.rw")}
+    for o in t.get("owners") or []:
+        name = o.get("name")
+        if not name:
+            continue
+        email = _owner_email(o.get("type") or "user", name)
+        return {"name": o.get("displayName") or name, "email": email or fallback["email"]}
+    return fallback
+
+
+_db_stats = {"at": 0, "v": {}}
+
+
+def _db_access_stats():
+    """Totals kept by the internal server in the portal database (table data_access_stats); the
+    internal server writes there, not to access_stats.json, when it has a database. Read at most
+    every 30 seconds."""
+    url = os.environ.get("ACCESS_DB_URL", "").strip()
+    if not url:
+        return {}
+    if time.time() - _db_stats["at"] < 30:
+        return _db_stats["v"]
+    _db_stats["at"] = time.time()
+    try:
+        conn = pgdb.connect(url, timeout=5)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT fqn, calls, downloads FROM data_access_stats")
+            _db_stats["v"] = {f: {"calls": int(c or 0), "csv": int(d or 0)} for f, c, d in cur.fetchall()}
+            return _db_stats["v"]
+        finally:
+            conn.close()
+    except Exception as e:                             # noqa: BLE001 - no figures rather than no page
+        print(f"[stats] portal database: {e}")
+        return {}
+
+
 def _access_stats():
     """Downloads and API calls, counted by access_api for every token use."""
     f = Path(os.path.expanduser(os.environ.get("ACCESS_STATS", str(access.STORE.with_name("access_stats.json")))))
@@ -1104,11 +1163,15 @@ def _access_stats():
         stats = json.loads(f.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError):
         stats = {}
+    for fqn, s in _db_access_stats().items():          # the database totals are the live ones
+        cur = stats.setdefault(fqn, {"calls": 0})
+        cur["calls"] = max(cur.get("calls", 0), s["calls"])
+        cur["csv"] = max(cur.get("csv", 0), s["csv"])
     # calls made before the totals file existed are only in the log: count those too
     try:
         logged = {}
         for e in access.load().get("log", []):
-            m = re.match(r"^/data/(.+?)(/preview|/download\.csv)?$", e.get("path") or "")
+            m = re.match(r"^/data/(.+?)(/preview|/download\.[a-z]+|/download/[a-z]+)?$", e.get("path") or "")
             if m:
                 logged[m.group(1)] = logged.get(m.group(1), 0) + 1
         for fqn, n in logged.items():
@@ -1213,6 +1276,9 @@ def dataset(fqn: str, authorization: str = Header(default="")):
     detail["metadataGroups"] = META_GROUPS
     detail["glossary"] = _glossary(t)
     detail["access"] = access_info(t)                   # classification, from the internal catalogue
+    # who to contact: the dataset's owner in the catalogue (a person or a team), so a new owner
+    # shows everywhere at once instead of being written into every description
+    detail["contact"] = _contact(t)
     detail["format"] = access.builtin_format(t)     # file type inside the default download ZIP
     try:                                             # vector / table / raster, and the formats offered
         detail["kind"] = access.dataset_package.dataset_kind(t)
@@ -1221,7 +1287,7 @@ def dataset(fqn: str, authorization: str = Header(default="")):
     except Exception:                                # noqa: BLE001 - never break the dataset page
         detail["kind"] = "vector" if detail["format"] == "geojson" else "table"
     if detail["kind"] == "raster":
-        detail["hasMap"] = not row["restricted"]
+        detail["hasMap"] = not row["restricted"] or bool(row.get("granted"))
     return detail
 
 
