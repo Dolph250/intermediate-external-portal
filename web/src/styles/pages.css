@@ -521,9 +521,10 @@ html[data-theme="dark"] .term-chip:not(.is-tag) { color: var(--rsa-light); borde
 .terms h3 { margin: 18px 0 6px; font-size: 1.05rem; color: var(--ink, #1D2939); }
 .terms ul { margin: 0 0 8px; }
 
-/* Dataset page: Sharing and Contact under the description (from classification and owner) */
-.dataset-facts { margin: 14px 0 6px; display: grid; gap: 6px; }
-.dataset-facts > div { display: flex; flex-wrap: wrap; gap: 6px; }
-.dataset-facts dt { font-weight: 700; color: var(--ink, #1D2939); }
-.dataset-facts dd { margin: 0; color: var(--ink-2, #475467); overflow-wrap: anywhere; }
-.dataset-facts a { color: var(--brand, #0079A8); }
+/* Dataset page: Sharing and Contact as chips (like the glossary chips), in one row */
+.dataset-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
+.term-chip.fact-chip { cursor: default; white-space: normal; font-weight: 500; }
+.term-chip.fact-chip b { font-weight: 700; }
+.term-chip.fact-chip a { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.term-chip.fact-chip:hover { background: rgba(0, 157, 215, .08); color: var(--rsa-blue-dark); box-shadow: none; }
+html[data-theme="dark"] .term-chip.fact-chip:hover { color: var(--rsa-light); }

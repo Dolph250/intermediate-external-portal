@@ -112,6 +112,9 @@ export default function DatasetDetailPage() {
   if (error) return <div className="container page"><p className="alert error">{error}</p><Link to="/datasets">Back to datasets</Link></div>
   if (!d) return <SkelDetail />
   const th = themeOf(d.theme)
+  const sharing: string = d.access?.classification || (d.restricted ? 'Restricted' : 'Public')
+  const otherTags = (d.tags || []).filter((t: string) => t.split('.').pop().toLowerCase() !== sharing.toLowerCase()
+                                                     && !/^(DataClassification|Classification|DataSharing)\./i.test(t))
 
   return (
     <div className="container page">
@@ -134,13 +137,15 @@ export default function DatasetDetailPage() {
         <DescriptionBlocks blocks={d.descriptionBlocks} fallback={d.description} />
         {/* Sharing comes from the dataset's classification and Contact from its owner in the catalogue:
             a new owner or classification shows here at once, without editing the description */}
-        <dl className="dataset-facts">
-          <div><dt>Sharing:</dt><dd>{d.access?.classification || (d.restricted ? 'Restricted' : 'Public')}</dd></div>
+        <div className="dataset-facts">
+          <span className="term-chip fact-chip"><Icon name="share" size={14} /> Sharing: <b>{sharing}</b></span>
           {d.contact?.name && (
-            <div><dt>Contact:</dt><dd>{d.contact.name}{d.contact.email && <> (<a href={`mailto:${d.contact.email}`}>{d.contact.email}</a>)</>}</dd></div>
+            <span className="term-chip fact-chip"><Icon name="user" size={14} /> Contact: <b>{d.contact.name}</b>
+              {d.contact.email && <> · <a href={`mailto:${d.contact.email}`}>{d.contact.email}</a></>}</span>
           )}
-        </dl>
-        {d.tags.length > 0 && <div className="tag-row">{d.tags.map((t) => <span key={t} className="tag">{t.split('.').pop()}</span>)}</div>}
+        </div>
+        {/* the classification is already shown as Sharing above */}
+        {otherTags.length > 0 && <div className="tag-row">{otherTags.map((t) => <span key={t} className="tag">{t.split('.').pop()}</span>)}</div>}
 
         <div className="detail-stats">
           <span><Icon name="columns" size={17} /> Columns: <b>{d.columns}</b></span>
