@@ -132,6 +132,14 @@ export default function DatasetDetailPage() {
         </div>
 
         <DescriptionBlocks blocks={d.descriptionBlocks} fallback={d.description} />
+        {/* Sharing comes from the dataset's classification and Contact from its owner in the catalogue:
+            a new owner or classification shows here at once, without editing the description */}
+        <dl className="dataset-facts">
+          <div><dt>Sharing:</dt><dd>{d.access?.classification || (d.restricted ? 'Restricted' : 'Public')}</dd></div>
+          {d.contact?.name && (
+            <div><dt>Contact:</dt><dd>{d.contact.name}{d.contact.email && <> (<a href={`mailto:${d.contact.email}`}>{d.contact.email}</a>)</>}</dd></div>
+          )}
+        </dl>
         {d.tags.length > 0 && <div className="tag-row">{d.tags.map((t) => <span key={t} className="tag">{t.split('.').pop()}</span>)}</div>}
 
         <div className="detail-stats">
