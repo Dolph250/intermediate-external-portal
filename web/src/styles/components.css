@@ -255,3 +255,6 @@ table.pop { font-size: 12px; border-collapse: collapse; }
 table.pop td { padding: 2px 8px 2px 0; border: 0; vertical-align: top; }
 table.pop td:first-child { color: #55636F; font-weight: 600; }
 .pop-wrap { max-height: 320px; overflow: auto; }
+/* card texts never run past the card: long names break, title 2 lines, teaser 2 lines */
+.dcard-shade h3, .dcard-shade p { overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+.dcard-shade { max-height: 100%; overflow: hidden; }

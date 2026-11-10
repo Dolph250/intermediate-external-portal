@@ -5,11 +5,18 @@ import { themeOf } from '../data/themes'
 import { datasetPath, fmtDate, fmtNumber, copyText } from '../services/format'
 
 // A short teaser for the picture: whole words, at most `max` of them, so the text never fills the photo.
-export const teaser = (text: any, max = 24) => {
+export const teaser = (text: any, max = 18) => {
   const words = String(text || '').replace(/<[^>]+>|[#*_`>]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
   if (!words.length) return ''
   if (words.length <= max) return words.join(' ')
   return words.slice(0, max).join(' ').replace(/[,;:.\-–]+$/, '') + '…'
+}
+
+// A title of at most ~70 characters, cut at a word (the full title is in the tooltip)
+const shortTitle = (t: any) => {
+  const s = String(t || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim()
+  if (s.length <= 70) return s
+  return s.slice(0, 70).replace(/\s+\S*$/, '').replace(/[,;:.\-–(]+$/, '') + '…'
 }
 
 // Same layout as the internal GeoHub Catalogue cards: a photo with the title and a two-line teaser
@@ -34,7 +41,7 @@ export default function DatasetCard({ d, onMap, className = '' }: { d?: any; onM
           { label: 'Copy link', icon: 'copy', run: () => copyText(window.location.origin + import.meta.env.BASE_URL.replace(/\/$/, '') + datasetPath(d.fqn)) },
         ]} />
         <div className="dcard-shade">
-          <h3 title={d.title}>{d.title}</h3>
+          <h3 title={d.title}>{shortTitle(d.title)}</h3>
           <p>{teaser(d.summary || d.description) || 'No description yet.'}</p>
         </div>
       </div>

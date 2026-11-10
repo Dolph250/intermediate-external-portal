@@ -15,20 +15,27 @@ import { submitDataRequest } from '../services/api'
 // preselect: attach that dataset to the request (dataset page only). openKey: which button
 // reopens after sign-in when several are on one page (the home slides); attaches nothing.
 export default function RequestDataButton({ className = 'btn btn-light', preselect, openKey, children }: { className?: any; preselect?: any; openKey?: any; children?: any }) {
-  const { user } = useAuth()
+  const { user, ready } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const [open, setOpen] = useState(false)
+  const [asked, setAsked] = useState('')
 
-  // Back from sign-in with ?request=1 (or ?request=<dataset>): open the form straight away.
+  // ?request=1 (or ?request=<dataset>): open the form straight away, after sign-in when needed.
+  // ?data=<dataset title> fills in what is asked for (the GeoHub AI Assistant's
+  // "Request this dataset" links).
   useEffect(() => {
     const want = params.get('request')
-    if (user && want && want === (openKey || preselect || '1')) {
+    if (!want || want !== (openKey || preselect || '1')) return
+    if (user) {
+      setAsked(params.get('data') || '')
       setOpen(true)
-      const next = new URLSearchParams(params); next.delete('request'); setParams(next, { replace: true })
+      const next = new URLSearchParams(params); next.delete('request'); next.delete('data'); setParams(next, { replace: true })
+    } else if (ready !== false && params.get('data')) {
+      navigate(`/signin?reason=request&next=${encodeURIComponent(location.pathname + location.search)}`)
     }
-  }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, ready, params.get('request')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = () => {
     if (user) return setOpen(true)
@@ -40,19 +47,19 @@ export default function RequestDataButton({ className = 'btn btn-light', presele
       <button type="button" className={className} onClick={start}>
         {children || <>Request data <Icon name="download" size={16} /></>}
       </button>
-      {open && <RequestDataModal preselect={preselect} onClose={() => setOpen(false)} />}
+      {open && <RequestDataModal preselect={preselect} asked={asked} onClose={() => { setOpen(false); setAsked('') }} />}
     </>
   )
 }
 
-function RequestDataModal({ preselect, onClose }: { preselect?: any; onClose?: any; children?: any }) {
+function RequestDataModal({ preselect, asked = '', onClose }: { preselect?: any; asked?: string; onClose?: any; children?: any }) {
   const { user } = useAuth()
   const { datasets } = useCatalogue()
   const first = useRef(null)
   const [f, setF] = useState({
     firstName: user.firstName || '', lastName: user.lastName || '', email: user.email || '',
     phone: user.phone || '', institution: user.organisation || '', institutionEmail: '',
-    dataRequested: '', reason: '',
+    dataRequested: asked ? `The dataset "${asked}"` : '', reason: '',
   })
   // Opened from a dataset page: that dataset is attached for the admin (they can change it).
   const fromPage = preselect && preselect !== '1' ? datasets.find((d) => d.fqn === preselect) : null
