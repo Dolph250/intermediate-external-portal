@@ -35,6 +35,11 @@ rsa_public_portal/
 └── README.md
 ```
 
+
+## Screenshots
+
+Current screens are in [docs/screenshots](docs/screenshots/README.md) (file names and what each shows). Add a new picture there with the listed name; nothing else to change.
+
 ## State and API calls
 
 All global state (signed-in visitor, catalogue, theme) and every request to the servers go through
