@@ -3,7 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import Icon from './Icon'
 import { SkelMap } from './Skeleton'
-import { getMapGeojson, rasterUrl } from '../services/api'
+import { getMapGeojson, rasterUrl, geoInfoUrl, geoTileTemplate, geoImageUrl } from '../services/api'
 import { secureFetch } from '../store/baseQuery'
 import { datasetKind } from './getdata/zipDownload'
 import { themeOf } from '../data/themes'
@@ -51,6 +51,44 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
     if (datasetKind(dataset) === 'raster') {
       (async () => {
         try {
+          // 1. like the map tab: the server draws the image, as tiles (only the visible ones are
+          //    asked for) or as one picture - fast even for very large images
+          map.createPane('rasters').style.zIndex = '350'
+          try {
+            const gi = await secureFetch(geoInfoUrl(dataset.fqn))
+            if (gi.ok) {
+              const g: any = await gi.json()
+              if (cancelled) return
+              if (g.kind === 'raster') {
+                const bands = g.defaultBands?.length ? g.defaultBands : [1]
+                const e = g.extent
+                const box = e && e.length === 4 ? L.latLngBounds([e[1], e[0]], [e[3], e[2]]) : null
+                if (g.service === 'postgis') {
+                  const r = await secureFetch(geoImageUrl(g.fqn, bands, 'percent'))
+                  if (!r.ok) throw new Error(`The image could not be drawn (${r.status}).`)
+                  const h = (r.headers.get('X-Image-Bounds') || '').split(',').map(Number)
+                  const b = h.length === 4 && h.every(Number.isFinite) ? L.latLngBounds([h[1], h[0]], [h[3], h[2]]) : box
+                  if (!b) throw new Error('the image came without its location')
+                  if (cancelled) return
+                  L.imageOverlay(URL.createObjectURL(await r.blob()), b, { pane: 'rasters', interactive: false }).addTo(map)
+                  map.fitBounds(b, { padding: [20, 20] })
+                } else {
+                  L.tileLayer(geoTileTemplate(g.fqn, bands, 'percent'), {
+                    pane: 'rasters', maxZoom: 20, maxNativeZoom: 20, keepBuffer: 4, updateWhenZooming: false,
+                    ...(box ? { bounds: box.pad(0.05) } : {}),
+                  } as any).addTo(map)
+                  if (box) map.fitBounds(box, { padding: [20, 20] })
+                }
+                setRaster({ bands: g.bands?.length || bands.length, crs: g.sourceLabel || '', tiles: true })
+                setState('ready')
+                return
+              }
+            }
+          } catch (e) {
+            if (cancelled) return
+            console.warn('server-drawn image not available, reading the GeoTIFF instead', e)
+          }
+          // 2. older server: the whole GeoTIFF, read in the browser
           const r = await secureFetch(rasterUrl(dataset.fqn))
           if (!r.ok) {
             let detail = null
@@ -63,7 +101,6 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
           const src = await gis.readGeoTiff(buf, dataset.name || dataset.title)
           if (cancelled) return
           const out = gis.renderRaster(src, gis.defaultStyle(src))
-          map.createPane('rasters').style.zIndex = '350'
           const ov = L.imageOverlay(out.url, out.bounds, { pane: 'rasters', className: 'raster-pixels' }).addTo(map)
           map.fitBounds(ov.getBounds(), { padding: [20, 20] })
           map.on('click', (e: L.LeafletMouseEvent) => {
@@ -132,7 +169,7 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
   const th = themeOf(dataset.theme)
   const n = count.toLocaleString(), all = total ? total.toLocaleString() : null
   const status = state === 'ready' || state.startsWith('ready-stopped:')
-    ? (raster ? `Image · ${raster.bands} band${raster.bands > 1 ? 's' : ''}${raster.crs ? ` · ${raster.crs}` : ''} · click it for pixel values`
+    ? (raster ? `Image · ${raster.bands} band${raster.bands > 1 ? 's' : ''}${raster.crs ? ` · ${raster.crs}` : ''}${raster.tiles ? '' : ' · click it for pixel values'}`
       : count >= MAX_FEATURES && total && total > count
         ? `${n} of ${all} features shown (the most a browser can hold; download the dataset for all) · click one for details`
         : state.startsWith('ready-stopped:')

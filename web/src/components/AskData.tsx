@@ -344,6 +344,9 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
   }
 
   const avail = options?.models || []
+  // questions built by the server from the datasets this portal may answer about (each gives a
+  // result); the portal's own list until they arrive
+  const chips: string[] = options?.suggestions?.length ? options.suggestions : suggestions
   return (
     <>
       {big && <div className="askd-scrim" onClick={() => setView('open')} />}
@@ -394,7 +397,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
               <p>Ask in plain language: counts, totals, lengths, comparisons, “show … on a map”. Answers come with
                 a table, a chart when it helps, and the SQL that produced them. You can also attach an image
                 (a map, chart or table screenshot) and ask about it.</p>
-              <div className="askd-chips">{suggestions.map(s => (
+              <div className="askd-chips">{chips.map(s => (
                 <button type="button" key={s} onClick={() => send(s)}>{s}</button>))}</div>
             </div>
           )}
@@ -417,6 +420,12 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
                 <ul className="askd-datasets">{t.datasets.map(d => (
                   <li key={d.fqn}><a href={datasetHref(d.fqn)}>{d.title}</a>{d.description && <span>{d.description}</span>}</li>))}
                 </ul>)}
+              {t.requestable?.length > 0 && (
+                <div className="askd-request">
+                  {t.requestable.map(r => (
+                    <a key={r.title} className="askd-request-btn" href={`${import.meta.env.BASE_URL}${String(r.link || '').replace(/^\//, '')}`}>
+                      <Svg d={I.down} size={14} /> Request this dataset: {r.title}</a>))}
+                </div>)}
               <div className="askd-meta">
                 {t.rows?.length > 0 && (
                   <button type="button" className="askd-link" onClick={() => downloadCsv(t.columns, t.rows, t.title || t.q)}>
@@ -445,7 +454,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
         {turns.length > 0 && !busy && (
           <div className="askd-chips askd-chips-row">
             <button type="button" onClick={newChat} title="Start a new conversation"><Svg d={I.trash} size={14} /> New chat</button>
-            {suggestions.slice(0, 3).map(s => <button type="button" key={s} onClick={() => send(s)}>{s}</button>)}
+            {chips.slice(0, 3).map(s => <button type="button" key={s} onClick={() => send(s)}>{s}</button>)}
           </div>
         )}
 

@@ -563,3 +563,11 @@ html[data-theme="dark"] .meta-grid dt { color: #8FD8F6; }
 .desc-heading::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .site-main .desc-callout { font-size: 1rem; line-height: 1.65; border-left: 4px solid #F7941D; }
 @media (max-width: 640px) { .meta-grid > div { grid-template-columns: 1fr; } .meta-grid dt { padding-bottom: 0; } }
+
+/* lower title bar and keyword box (the two sit side by side) */
+.filter-box:has(.filter-search) { padding: 8px; }
+.filter-search input { padding: 7px 4px; }
+.pill-card { padding: 6px; border-radius: 16px; }
+.pill-head { padding: 4px 6px 4px 16px; }
+.pill-title { font-size: 1rem; }
+.pill-sort select { padding: 4px 10px; font-size: .86rem; }

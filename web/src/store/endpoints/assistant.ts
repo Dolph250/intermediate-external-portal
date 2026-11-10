@@ -11,6 +11,6 @@ export const assistantApi = api.injectEndpoints({
     askHistory: b.query<any, Args>({ query: ([session]) =>
       assistantReq(`/history?session=${encodeURIComponent(session)}&portal=public`, { ignoreDetail: true, strictJson: true }) }),
     askRate: b.mutation<any, Args>({ query: ([id, value]) => assistantReq('/feedback', { method: 'POST', body: { id, value } }) }),
-    askModels: b.query<any, Args>({ query: () => assistantReq('/models', { ignoreDetail: true, strictJson: true }) }),
+    askModels: b.query<any, Args>({ query: () => assistantReq('/models?portal=public', { ignoreDetail: true, strictJson: true }) }),
   }),
 })
