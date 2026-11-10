@@ -316,7 +316,9 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
     try {
       const r = await ask({ q: question, model, image: img, history, session, portal })
       setTurns(t => [...t, { ...r, q: question }])
-      if (r.geojson?.features?.length && onMap && !big) onMap(r.geojson, r.title || question)
+      // a question that asks for a map opens the big map window by itself
+      if (r.geojson?.features?.length && onMap && !big && /\bmaps?\b|\bwhere\b|\blocat/i.test(question || ''))
+        onMap(r.geojson, r.title || question)
     } catch (e) {
       setTurns(t => [...t, { error: e.message || 'The assistant is not available right now.' }])
     } finally { setBusy(false) }

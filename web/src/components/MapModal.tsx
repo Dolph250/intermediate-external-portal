@@ -37,18 +37,27 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
   const [count, setCount] = useState(0)
   const [total, setTotal] = useState<number | null>(null)     // all features, when the server knows
   const [raster, setRaster] = useState(null)       // { bands, crs } once an image is drawn
-  const [base, setBase] = useState<Base>(savedBase)
+  // a map asked for in the chat opens on satellite imagery
+  const [base, setBase] = useState<Base>(() => (dataset?.geojson ? 'Satellite' : savedBase()))
   const mapRef = useRef<L.Map | null>(null)
   const tilesRef = useRef<L.TileLayer[]>([])
 
   useEffect(() => {
     if (!dataset) return
-    const color = themeOf(dataset.theme).color
+    const color = dataset.color || themeOf(dataset.theme).color
     const map = L.map(box.current, { zoomControl: true, preferCanvas: true }).setView([-1.95, 29.9], 8)
     mapRef.current = map
     L.control.scale({ imperial: false }).addTo(map)
     let cancelled = false
-    if (datasetKind(dataset) === 'raster') {
+    if (dataset.geojson) {
+      // features already in hand (a map answer of the GeoHub AI Assistant): drawn at once, with a
+      // short flight from the whole country to the features
+      const clean = cleanGeojson(dataset.geojson).features || []
+      const layer = new FastFeatures(clean, { color }).addTo(map) as FastFeatures
+      setCount(layer.count); setTotal(dataset.total || null); setState(layer.count ? 'ready' : 'No features to show.')
+      const b = layer.getBounds()
+      if (b && b.isValid()) setTimeout(() => !cancelled && map.flyToBounds(b, { padding: [30, 30], maxZoom: 16, duration: 1.4 }), 350)
+    } else if (datasetKind(dataset) === 'raster') {
       (async () => {
         try {
           // 1. like the map tab: the server draws the image, as tiles (only the visible ones are
@@ -162,8 +171,9 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
     if ('labels' in cfg) tiles.push(L.tileLayer(cfg.labels, { maxZoom: cfg.maxZoom, pane: 'shadowPane' }))
     tiles.forEach(t => t.addTo(map))
     tilesRef.current = tiles
-    try { localStorage.setItem(BASE_KEY, base) } catch {}
+    if (!dataset?.geojson) try { localStorage.setItem(BASE_KEY, base) } catch {}
   }, [base, dataset])
+
 
   if (!dataset) return null
   const th = themeOf(dataset.theme)
@@ -178,14 +188,14 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
     : state === 'more' ? `${n}${all ? ` of ${all}` : ''} features loaded… still loading`
     : state === 'loading' ? 'Loading the map…' : state
   return (
-    <div className="pmap-scrim" onClick={onClose}>
+    <div className={`pmap-scrim${dataset.fromChat ? " from-chat" : ""}`} onClick={onClose}>
       <div className="pmap" role="dialog" aria-modal="true" aria-label={`Map of ${dataset.title}`} onClick={(e) => e.stopPropagation()}>
         <div className="pmap-head">
           <div className="pmap-title">
             <b>{dataset.title}</b>
             {dataset.name && dataset.name !== dataset.title && <code>{dataset.name}</code>}
             <span className="pmap-meta">
-              <i style={{ background: th.color }} />{th.label}
+              <i style={{ background: dataset.color || th.color }} />{dataset.fromChat ? 'From the GeoHub AI Assistant' : th.label}
               {dataset.owners?.length > 0 && <> · Owner: <b>{dataset.owners.join(', ')}</b></>}
             </span>
           </div>

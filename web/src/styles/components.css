@@ -258,3 +258,8 @@ table.pop td:first-child { color: #55636F; font-weight: 600; }
 /* card texts never run past the card: long names break, title 2 lines, teaser 2 lines */
 .dcard-shade h3, .dcard-shade p { overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
 .dcard-shade { max-height: 100%; overflow: hidden; }
+/* the map window opened from the chat sits above the chat panel, and arrives with a little motion */
+.pmap-scrim.from-chat { z-index: 1300; }
+.pmap-scrim.from-chat .pmap { animation: pmap-rise .45s cubic-bezier(.2, .8, .2, 1); }
+@keyframes pmap-rise { from { opacity: 0; transform: translateY(24px) scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .pmap-scrim.from-chat .pmap { animation: none; } }
