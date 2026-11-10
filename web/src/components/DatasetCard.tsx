@@ -4,6 +4,16 @@ import CardMenu from './CardMenu'
 import { themeOf } from '../data/themes'
 import { datasetPath, fmtDate, fmtNumber, copyText } from '../services/format'
 
+// A short teaser for the picture: whole words, at most `max` of them, so the text never fills the photo.
+export const teaser = (text: any, max = 24) => {
+  const words = String(text || '').replace(/<[^>]+>|[#*_`>]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  if (!words.length) return ''
+  if (words.length <= max) return words.join(' ')
+  return words.slice(0, max).join(' ').replace(/[,;:.\-–]+$/, '') + '…'
+}
+
+// Same layout as the internal GeoHub Catalogue cards: a photo with the title and a two-line teaser
+// on a dark fade at its foot, the theme chip on top, and the figures in a bar below.
 export default function DatasetCard({ d, onMap, className = '' }: { d?: any; onMap?: any; className?: any; children?: any }) {
   const th = themeOf(d.theme)
   const navigate = useNavigate()
@@ -11,7 +21,9 @@ export default function DatasetCard({ d, onMap, className = '' }: { d?: any; onM
   return (
     <article className={`dcard ${className}`.trim()} role="link" tabIndex={0} onClick={() => open()}
              onKeyDown={(e) => e.key === 'Enter' && open()}>
-      <div className="dcard-img" style={{ backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0) 35%, rgba(4,20,38,.75)), url("${th.image}"), linear-gradient(135deg, ${th.color}, #0B3C5D)` }}>
+      <div className="dcard-img">
+        <div className="dcard-clip" aria-hidden="true"><div className="dcard-photo"
+             style={{ backgroundImage: `url("${th.image}"), linear-gradient(135deg, ${th.color}, #0B3C5D)` }} /></div>
         <span className="theme-chip" style={{ background: th.color }}>{th.label}</span>
         {d.restricted && <span className="lock-chip"><Icon name="lock" size={13} /> Restricted</span>}
         <CardMenu label={`Actions for ${d.title}`} items={[
@@ -21,16 +33,16 @@ export default function DatasetCard({ d, onMap, className = '' }: { d?: any; onM
           { label: 'View details', icon: 'layers', run: () => open() },
           { label: 'Copy link', icon: 'copy', run: () => copyText(window.location.origin + import.meta.env.BASE_URL.replace(/\/$/, '') + datasetPath(d.fqn)) },
         ]} />
-      </div>
-      <div className="dcard-body">
-        <h3>{d.title}</h3>
-        <p>{d.summary || d.description || 'No description yet.'}</p>
-        <div className="dcard-meta">
-          <span title="Views"><Icon name="eye" size={14} /> {fmtNumber(d.views)}</span>
-          <span title="Downloads"><Icon name="download" size={14} /> {fmtNumber(d.downloads)}</span>
-          <span title="Columns"><Icon name="columns" size={14} /> {d.columns}</span>
-          <span className="dcard-date">{fmtDate(d.updatedAt)}</span>
+        <div className="dcard-shade">
+          <h3 title={d.title}>{d.title}</h3>
+          <p>{teaser(d.summary || d.description) || 'No description yet.'}</p>
         </div>
+      </div>
+      <div className="dcard-meta">
+        <span title="Views"><Icon name="eye" size={14} /> {fmtNumber(d.views)}</span>
+        <span title="Downloads"><Icon name="download" size={14} /> {fmtNumber(d.downloads)}</span>
+        <span title="Columns"><Icon name="columns" size={14} /> {d.columns}</span>
+        <span className="dcard-date">{fmtDate(d.updatedAt)}</span>
       </div>
     </article>
   )

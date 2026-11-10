@@ -1098,20 +1098,51 @@ def _postgis_features(table_name, limit, fqn=None):
     return feats, total
 
 
-def _agol_features(table, limit):
+def _arc_json(src, url, timeout, headers, **params):
+    """One ArcGIS answer as JSON, or an error in words (ArcGIS sometimes answers with an HTML page
+    - a sign-in page, a gateway timeout - which used to surface as "Expecting value: line 1 ...")."""
+    try:
+        r = requests.get(url, timeout=timeout, headers=headers, params=params)
+    except requests.Timeout:
+        raise HTTPException(504, f"{src.label} did not answer within {timeout} s. Try again, or download fewer features.")
+    except requests.RequestException as e:
+        raise HTTPException(502, f"{src.label} could not be reached from this server ({type(e).__name__}). "
+                                 "Check the server's internet access to it.")
+    try:
+        j = r.json()
+    except ValueError:
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text or ""))[:160].strip()
+        raise HTTPException(502, f"{src.label} answered HTTP {r.status_code} without data"
+                                 f"{': ' + text if text else ''}. If this keeps happening, check "
+                                 f"{'GEOHUB_ARCGIS_USER / GEOHUB_ARCGIS_PASSWORD' if 'geohub' in src.label.lower() else 'AGOL_USER / AGOL_PASSWORD'} in .env.")
+    if isinstance(j, dict) and j.get("error"):
+        raise HTTPException(502, f"{src.label}: {j['error'].get('message')}")
+    return j
+
+
+def _agol_features(table, limit, simplify=0.0):
+    """Up to `limit` features of an ArcGIS layer and the layer's total count. Read page by page,
+    several pages at once; a page ArcGIS cannot answer ("Unable to complete operation", time-out)
+    is split until it works (arcgis_pages.py), so large layers download in full.
+    simplify: generalise the geometry by this many degrees (map previews only)."""
+    import arcgis_pages
     src, token, url = _open_layer(table)
     h = arcgis_sources.headers(src)
-    gj = requests.get(f"{url}/query", timeout=60, headers=h, params={
-        "where": "1=1", "outFields": "*", "returnGeometry": "true", "outSR": 4326,
-        "resultRecordCount": limit, "f": "geojson", "token": token}).json()
-    if gj.get("error"):
-        raise HTTPException(502, f"{src.label}: {gj['error'].get('message')}")
-    count = requests.get(f"{url}/query", timeout=30, headers=h, params={
-        "where": "1=1", "returnCountOnly": "true", "f": "json", "token": token}).json()
-    return gj.get("features", []), count.get("count", len(gj.get("features", [])))
+    count = _arc_json(src, f"{url}/query", 60, h, where="1=1", returnCountOnly="true", f="json", token=token)
+    total = int(count.get("count") or 0)
+    info = _arc_json(src, url, 30, h, f="json", token=token)
+    page = arcgis_pages.page_size(info)
+    want = min(limit, total) if total else limit
+    pager = arcgis_pages.Pager(lambda p: _arc_json(src, f"{url}/query", 180, h, token=token, **p),
+                               {"where": "1=1", "outFields": "*", "returnGeometry": "true", "outSR": 4326,
+                                "geometryPrecision": 6}, simplify)
+    feats = pager.all(0, want, page) if total else pager.until_short(0, want, page)
+    if pager.skipped:
+        print(f"[data] {table.get('name')}: {pager.skipped} feature(s) ArcGIS could not send were left out", file=sys.stderr)
+    return feats[:limit], total or len(feats)
 
 
-def read_geojson(table, limit, round_to=None, fields=None):
+def read_geojson(table, limit, round_to=None, fields=None, simplify=0.0):
     """Features with geometry for one catalogued table: (features, total).
 
     Order of sources: ArcGIS item (extension.agolItemId), then the exported layer file
@@ -1119,7 +1150,7 @@ def read_geojson(table, limit, round_to=None, fields=None):
     """
     item = (table.get("extension") or {}).get("agolItemId")
     if item:
-        feats, total = _agol_features(table, limit)
+        feats, total = _agol_features(table, limit, simplify) if simplify else _agol_features(table, limit)
     else:
         exported = _exported_features(table["name"])
         if exported is not None:

@@ -30,14 +30,8 @@ export function SkelCards({ n = 6, label = 'Loading datasets…' }: { n?: number
       <span className="sr-only">{label}</span>
       {Array.from({ length: n }, (_, i) => (
         <div key={i} className="dcard skel-dcard" aria-hidden="true">
-          <Skel h={160} r={0} />
-          <div className="dcard-body">
-            <Skel h={18} w={W[i % W.length]} />
-            <Skel h={12} style={{ marginTop: 12 }} />
-            <Skel h={12} w="80%" style={{ marginTop: 8 }} />
-            <Skel h={12} w="55%" style={{ marginTop: 8 }} />
-            <div className="skel-row"><Skel w={70} h={12} /><Skel w={60} h={12} /><Skel w={80} h={12} style={{ marginLeft: 'auto' }} /></div>
-          </div>
+          <Skel h={210} r={0} />
+          <div className="dcard-meta skel-row"><Skel w={46} h={12} /><Skel w={46} h={12} /><Skel w={36} h={12} /><Skel w={80} h={12} style={{ marginLeft: 'auto' }} /></div>
         </div>
       ))}
     </div>
