@@ -88,7 +88,6 @@ PUBLIC_TABLE_FIELDS = [
     ("agolSpatialResolution", "Spatial Resolution", "Spatial"),
     ("spatialResolution", "Spatial Resolution", "Spatial"),
     ("agolSummary", "Summary", "General"),
-    ("Theme", "General"),
     ("agolTermsOfUse", "Terms Of Use", "Use & licence"),
     ("agolVisibleScale", "Visible Scale", "Spatial"),
     ("dataProvider", "Data Provider", "General"),
