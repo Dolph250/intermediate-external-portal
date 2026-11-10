@@ -199,7 +199,10 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
     <>
     <form className="form request-form" onSubmit={submit}>
       {mine && mine.status && <p className="alert">Your previous request is {mine.status}. You can ask again below.</p>}
-      <p className="muted">Requesting as <b>{user.name}</b> ({user.email} · {user.phone}). Once approved, you can download the dataset here.</p>
+      <p className="muted">Requesting as <b>{user.name}</b> ({user.email} · {user.phone}).{' '}
+        {d.restricted
+          ? 'An RSA data steward reviews the request; once approved, you can download the dataset here.'
+          : 'Access is approved automatically: answer two quick questions, click Get access now, and download straight away.'}</p>
       <fieldset>
         <legend>How will you use it?</legend>
         <label className="radio"><input type="radio" checked={form.usageType === 'NON_COMMERCIAL'} onChange={() => setForm({ ...form, usageType: 'NON_COMMERCIAL' })} /> Non-commercial</label>
@@ -218,7 +221,7 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
       {err && <p className="alert error">{err}</p>}
       {msg && <p className="alert success">{msg}</p>}
       <p className="muted small">{d.restricted ? 'Restricted dataset: an RSA data steward reviews the request.'
-        : 'Public dataset: access is granted at once.'}</p>
+        : 'Public dataset: automatic approval, one click and the download is yours.'}</p>
       <button className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : d.restricted ? 'Request access' : 'Get access now'}</button>
     </form>
     </>
