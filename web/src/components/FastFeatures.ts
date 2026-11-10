@@ -164,29 +164,52 @@ export default class FastFeatures extends L.Layer {
 
     // polygons (fill + outline), lines, then points on top
     g.lineJoin = 'round'; g.lineCap = 'round'
+    // Large layers stay responsive: vertices closer than ~0.7 px to the last drawn one are skipped
+    // (at country zoom a village outline needs a handful of points, not hundreds), and a shape
+    // smaller than ~2 px is drawn as a dot.
+    const tiny: number[] = []
+    const small = 2 / scale
+    const isTiny = (it: Item) => it.parts[0].kind !== 0 && it.box[2] - it.box[0] < small && it.box[3] - it.box[1] < small
     g.beginPath()
-    for (const it of visible) for (const p of it.parts) if (p.kind === 2) {
-      const r = p.rings!, n = p.xy.length / 2
-      for (let k = 0; k < r.length; k++) {
-        const end = k + 1 < r.length ? r[k + 1] : n
-        for (let i = r[k]; i < end; i++) {
-          const x = p.xy[2 * i] * scale - ox, y = p.xy[2 * i + 1] * scale - oy
-          i === r[k] ? g.moveTo(x, y) : g.lineTo(x, y)
+    for (const it of visible) {
+      if (isTiny(it)) {
+        tiny.push(it.box[0] * scale - ox, it.box[1] * scale - oy); continue
+      }
+      for (const p of it.parts) if (p.kind === 2) {
+        const r = p.rings!, n = p.xy.length / 2
+        for (let k = 0; k < r.length; k++) {
+          const end = k + 1 < r.length ? r[k + 1] : n
+          let lx = 0, ly = 0
+          for (let i = r[k]; i < end; i++) {
+            const x = p.xy[2 * i] * scale - ox, y = p.xy[2 * i + 1] * scale - oy
+            if (i === r[k]) { g.moveTo(x, y); lx = x; ly = y }
+            else if (i === end - 1 || Math.abs(x - lx) + Math.abs(y - ly) > 0.7) { g.lineTo(x, y); lx = x; ly = y }
+          }
+          g.closePath()
         }
-        g.closePath()
       }
     }
     g.fillStyle = this.color; g.globalAlpha = 0.18; g.fill('evenodd')
     g.globalAlpha = 0.95; g.strokeStyle = this.color; g.lineWidth = 1.6; g.stroke()
 
     g.beginPath()
-    for (const it of visible) for (const p of it.parts) if (p.kind === 1) {
-      for (let i = 0; i < p.xy.length; i += 2) {
-        const x = p.xy[i] * scale - ox, y = p.xy[i + 1] * scale - oy
-        i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)
+    for (const it of visible) {
+      if (isTiny(it)) continue
+      for (const p of it.parts) if (p.kind === 1) {
+        let lx = 0, ly = 0
+        const last = p.xy.length - 2
+        for (let i = 0; i < p.xy.length; i += 2) {
+          const x = p.xy[i] * scale - ox, y = p.xy[i + 1] * scale - oy
+          if (i === 0) { g.moveTo(x, y); lx = x; ly = y }
+          else if (i === last || Math.abs(x - lx) + Math.abs(y - ly) > 0.7) { g.lineTo(x, y); lx = x; ly = y }
+        }
       }
     }
     g.lineWidth = 2.4; g.stroke()
+    if (tiny.length) {
+      g.globalAlpha = 0.9; g.fillStyle = this.color
+      for (let i = 0; i < tiny.length; i += 2) g.fillRect(tiny[i] - 1, tiny[i + 1] - 1, 2, 2)
+    }
 
     const pts: number[] = []
     for (const it of visible) for (const p of it.parts) if (p.kind === 0) pts.push(p.xy[0] * scale - ox, p.xy[1] * scale - oy)
