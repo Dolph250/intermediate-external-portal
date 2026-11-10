@@ -1404,7 +1404,9 @@ def map_layer(fqn: str, limit: int = MAP_LIMIT, authorization: str = Header(defa
               if (c.get("dataType") or "").upper() not in NON_ATTRIBUTE_TYPES
               and c["name"].lower() not in access.GEOM_NAMES
               and c["name"] not in access.hidden_columns(table)][:MAP_FIELDS]
-    feats, total = access.read_geojson(table, max(1, min(limit, MAP_LIMIT)), round_to=5, fields=fields)
+    import arcgis_pages
+    feats, total = access.read_geojson(table, max(1, min(limit, MAP_LIMIT)), round_to=5, fields=fields,
+                                       simplify=arcgis_pages.MAP_SIMPLIFY)
     return {"type": "FeatureCollection", "features": feats, "fields": fields,
             "total": total, "truncated": total > len(feats)}
 

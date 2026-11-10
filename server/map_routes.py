@@ -536,28 +536,22 @@ def _arcgis_fc(t, a, box, limit):
         except HTTPException:
             total = None
         try:
-            page = int(fl.result().get("maxRecordCount") or 2000)
+            import arcgis_pages
+            page = arcgis_pages.page_size(fl.result(), 2000)
         except HTTPException:
-            page = 2000
+            page = 1000
     page = max(100, min(page, 2000))
     want = min(limit, total) if total is not None else limit
 
-    def fetch(offset):
-        d = _get(f"{lurl}/query", src, tok, **{**base, "resultOffset": offset,
-                                                "resultRecordCount": min(page, want - offset), "f": "geojson",
-                                                "geometryPrecision": 6})
-        return d.get("features") or []
-    feats = []
+    # a page ArcGIS cannot answer is split until it works; lines and polygons are generalised
+    # for the screen (arcgis_pages.py), so large layers such as hydrology still draw
+    import arcgis_pages
+    pager = arcgis_pages.Pager(lambda p: _get(f"{lurl}/query", src, tok, **p),
+                               {**base, "geometryPrecision": 6}, arcgis_pages.MAP_SIMPLIFY)
     if total is None:                          # count unknown: page one after the other
-        while len(feats) < want:
-            batch = fetch(len(feats))
-            feats += batch
-            if len(batch) < min(page, want - len(feats) + len(batch)):
-                break
+        feats = pager.until_short(0, want, page)
     else:                                      # pages in parallel (6 at a time)
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            for batch in pool.map(fetch, range(0, want, page)):
-                feats += batch
+        feats = pager.all(0, want, page, workers=6)
     body = json.dumps({"type": "FeatureCollection", "features": feats, "numberReturned": len(feats),
                        "numberMatched": total, "source": src.label}, separators=(",", ":")).encode()
     gz = gzip.compress(body, 5)
@@ -698,9 +692,10 @@ def _arcgis_meta(fqn, t, a, refresh=False):
         except HTTPException:
             total = None
         try:
-            page = int(fl.result().get("maxRecordCount") or 2000)
+            import arcgis_pages
+            page = arcgis_pages.page_size(fl.result(), 2000)
         except HTTPException:
-            page = 2000
+            page = 1000
     page = max(100, min(page, 2000))
     _ALAYER[fqn] = (time.time(), lurl, page, total)
     return lurl, page, total
@@ -711,26 +706,16 @@ def _arcgis_page(fqn, t, a, offset, limit):
     t0 = time.time()
     src, tok, item, url = a
     lurl, page, total = _arcgis_meta(fqn, t, a, refresh=(offset == 0))
-    base = {"where": "1=1", "outFields": "*", "outSR": 4326, "returnGeometry": "true", "f": "geojson",
-            "geometryPrecision": 6}
+    import arcgis_pages
+    pager = arcgis_pages.Pager(lambda p: _get(f"{lurl}/query", src, tok, **p),
+                               {"where": "1=1", "outFields": "*", "outSR": 4326, "returnGeometry": "true",
+                                "geometryPrecision": 6}, arcgis_pages.MAP_SIMPLIFY)
     end = offset + limit if total is None else min(offset + limit, total)
-
-    def fetch(o):
-        d = _get(f"{lurl}/query", src, tok, **{**base, "resultOffset": o, "resultRecordCount": min(page, end - o)})
-        return d.get("features") or []
-    feats = []
     if total is None:
-        while offset + len(feats) < end:
-            batch = fetch(offset + len(feats))
-            feats += batch
-            if len(batch) < page:
-                break
+        feats = pager.until_short(offset, end - offset, page)
         nxt = offset + len(feats) if len(feats) >= limit else None
     else:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            for batch in pool.map(fetch, range(offset, end, page)):
-                feats += batch
+        feats = pager.all(offset, end, page, workers=6)
         nxt = end if end < total else None
     body = json.dumps({"type": "FeatureCollection", "features": feats, "numberReturned": len(feats),
                        "numberMatched": total, "next": None if nxt is None else str(nxt),
