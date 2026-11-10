@@ -10,7 +10,7 @@
   --font: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-head: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   /* reading text: a Georgia-like serif (Source Serif 4 from Google Fonts; Georgia when it cannot load) */
-  --font-read: "Source Serif 4", Georgia, Cambria, "Times New Roman", serif;
+  --font-read: "Source Serif 4 Variable", "Source Serif 4", Georgia, Cambria, "Times New Roman", serif;
   color-scheme: light;
 }
 html[data-theme="dark"] {
@@ -25,13 +25,13 @@ html, body { margin: 0; }
 body { font-family: var(--font); background: var(--bg); color: var(--ink); line-height: 1.55; font-size: 15.5px;
   -webkit-font-smoothing: antialiased; transition: background .2s, color .2s; }
 img { max-width: 100%; display: block; }
-/* paragraphs: serif, even line breaks (no lone word on the last line), long words and links wrap */
+/* reading text: serif (Source Serif 4, bundled; Georgia as fallback), comfortable size and spacing,
+   even line breaks, long words and links wrap. UI text (forms, tables, buttons, cards) stays sans-serif. */
 .site-main p, .site-main li, .site-main dd, .site-main blockquote {
-  font-family: var(--font-read); font-size: 1.03em; line-height: 1.68; letter-spacing: .002em;
+  font-family: var(--font-read); font-size: 1.06rem; line-height: 1.72; font-optical-sizing: auto;
   text-wrap: pretty; overflow-wrap: break-word; }
-.site-main p { max-width: 78ch; }
-.site-main :is(.dcard, .stat, .filters, .btn, form, table, nav, .chip, .term-chip, .dataset-facts) :is(p, li, dd) { max-width: none; }
-.site-main :is(form, table, nav, .filters, .btn) :is(p, li) { font-family: var(--font); font-size: inherit; line-height: 1.55; }
+.site-main :is(form, table, nav, .filters, .btn, .pill-card, .stat, .detail-stats, .share-row, .cite-bar, .dcard-meta) :is(p, li, dd) {
+  font-family: var(--font); font-size: inherit; line-height: 1.55; }
 a { color: var(--rsa-blue); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.2; margin: 0 0 .5em; color: var(--ink); }

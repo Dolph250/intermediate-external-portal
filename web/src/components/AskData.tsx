@@ -8,9 +8,9 @@ import 'leaflet/dist/leaflet.css'
 import './askdata.css'
 import { cleanGeojson } from './cleanGeojson'
 
-// "Ask the data" chat, shared by the GeoHub portal and the public data portal.
+// GeoHub AI Assistant ("Ask the data") chat, shared by the GeoHub portal and the public data portal.
 // The server (assistant_api.py) writes read-only SQL over the catalogued tables with GPT,
-// falling back to free Llama / Qwen models, and returns an answer, rows, a chart and map
+// or the MCP catalogue search, and returns an answer, rows, a chart and map
 // features. This panel can be minimised, maximised, switch model and attach an image.
 //
 // props: ask({q, model, image, history, session, portal}) -> Promise<reply>, models() -> Promise<{models}>,
@@ -236,7 +236,7 @@ function shrink(file) {
 }
 
 // ---------------------------------------------------------------- panel
-export default function AskData({ ask, models, loadHistory, rate, portal = 'geohub', title = 'Ask the data',
+export default function AskData({ ask, models, loadHistory, rate, portal = 'geohub', title = 'GeoHub AI Assistant',
   subtitle = 'Answers from the catalogued tables', suggestions = [], onMap }: { ask?: any; models?: any; loadHistory?: any; rate?: any; portal?: any; title?: any; subtitle?: any; suggestions?: any; onMap?: any; children?: any }) {
   const saved = useMemo(read, [])
   const [session, setSession] = useState(() => saved.session || newSession())
@@ -244,7 +244,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
   const [past, setPast] = useState(() => (Array.isArray(saved.sessions) ? saved.sessions : []))   // [{id, title, at}]
   const [showPast, setShowPast] = useState(false)
   const [view, setView] = useState('closed')                 // closed | open | max | min
-  const [model, setModel] = useState(saved.model || 'auto')
+  const [model, setModel] = useState(saved.model && saved.model !== 'llama' ? saved.model : 'auto')
   const [options, setOptions] = useState(null)
   const [turns, setTurns] = useState([])
   const [q, setQ] = useState('')
@@ -357,7 +357,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
             <span className="sr-only">Model</span>
             <select value={model} onChange={e => pickModel(e.target.value)}>
               {(avail.length ? avail : [{ id: 'auto', label: 'Auto', available: true },
-                { id: 'gpt', label: 'GPT-4o' }, { id: 'llama', label: 'Llama / Qwen (free)' }, { id: 'mcp', label: 'MCP (catalogue search)' }]).map(m => (
+                { id: 'gpt', label: 'GPT-4o' }, { id: 'mcp', label: 'MCP (catalogue search)' }]).map(m => (
                 <option key={m.id} value={m.id} disabled={m.available === false}>
                   {m.label}{m.available === false ? ' (not set up)' : ''}</option>))}
             </select>
@@ -373,6 +373,8 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
             <button type="button" onClick={() => setView('closed')} title="Close" aria-label="Close"><Svg d={I.close} /></button>
           </div>
         </header>
+        <p className="askd-warn" role="note"><b>Under development.</b> This AI assistant is not yet fully validated and
+          can make mistakes. Check important answers against the dataset before you use them.</p>
         {(() => { const m = avail.find(x => x.id === model); return m?.detail && <p className="askd-modelnote">{m.detail}</p> })()}
 
         {showPast && (

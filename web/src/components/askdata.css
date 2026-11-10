@@ -154,3 +154,16 @@ body.askd-lock { overflow: hidden; }
 .askd-datasets a{font-weight:600;color:var(--brand,#0079A8);text-decoration:none}
 .askd-datasets a:hover{text-decoration:underline}
 .askd-datasets span{display:block;font-size:12.5px;color:var(--ink-3,#667085);margin-top:2px;line-height:1.35}
+
+/* "under development" warning under the chat header */
+.askd-warn { margin: 0; padding: 8px 16px 8px 38px; font-size: 12.5px; line-height: 1.45; color: #7A4B00; position: relative;
+  background: #FFF4DE; border-bottom: 1px solid #F3D9A4; font-family: inherit; }
+.askd-warn::before { content: "!"; position: absolute; left: 14px; top: 9px; width: 16px; height: 16px; border-radius: 50%;
+  background: #E8A317; color: #fff; font-weight: 800; font-size: 11px; line-height: 16px; text-align: center; }
+.askd-warn b { color: #5C3700; }
+html[data-theme="dark"] .askd-warn, [data-theme="dark"] .askd-warn { background: #3A2A0B; color: #F5D9A0; border-bottom-color: #5C4313; }
+html[data-theme="dark"] .askd-warn b, [data-theme="dark"] .askd-warn b { color: #FFE3A8; }
+/* the longer name "GeoHub AI Assistant" stays on one line; the model choice moves under it when narrow */
+.askd-head { flex-wrap: wrap; row-gap: 8px; }
+.askd-title { flex: 1 1 170px; }
+.askd-title b { white-space: nowrap; }
