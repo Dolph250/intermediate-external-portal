@@ -50,13 +50,35 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
     L.control.scale({ imperial: false }).addTo(map)
     let cancelled = false
     if (dataset.geojson) {
-      // features already in hand (a map answer of the GeoHub AI Assistant): drawn at once, with a
-      // short flight from the whole country to the features
+      // features already in hand (a map answer of the GeoHub AI Assistant): the map opens wide on
+      // the region, then zooms out and back in to the features (Leaflet's fly animation), and the
+      // features appear in small batches while it flies, like the HEATWISE / SmartAgri chat maps
       const clean = cleanGeojson(dataset.geojson).features || []
-      const layer = new FastFeatures(clean, { color }).addTo(map) as FastFeatures
-      setCount(layer.count); setTotal(dataset.total || null); setState(layer.count ? 'ready' : 'No features to show.')
-      const b = layer.getBounds()
-      if (b && b.isValid()) setTimeout(() => !cancelled && map.flyToBounds(b, { padding: [30, 30], maxZoom: 16, duration: 1.4 }), 350)
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      const layer = new FastFeatures(still ? clean : [], { color }).addTo(map) as FastFeatures
+      const target = (new FastFeatures(clean, { color }) as FastFeatures).getBounds()
+      setTotal(dataset.total || null)
+      if (!clean.length) setState('No features to show.')
+      if (still || !target || !target.isValid()) {
+        setCount(clean.length); setState(clean.length ? 'ready' : 'No features to show.')
+        if (target && target.isValid()) map.fitBounds(target, { padding: [30, 30], maxZoom: 16 })
+      } else {
+        map.setView(target.getCenter(), 4, { animate: false })          // the region first
+        const step = Math.max(1, Math.ceil(clean.length / 24))           // ~24 batches over the flight
+        let i = 0
+        const grow = () => {
+          if (cancelled || i >= clean.length) return
+          layer.addFeatures(clean.slice(i, i + step)); i += step
+          setCount(Math.min(i, clean.length))
+          if (i < clean.length) setTimeout(grow, 70)
+        }
+        setState('ready')
+        setTimeout(() => {
+          if (cancelled) return
+          map.flyToBounds(target, { padding: [40, 40], maxZoom: 15, duration: 2.6, easeLinearity: 0.15 })
+          grow()
+        }, 450)
+      }
     } else if (datasetKind(dataset) === 'raster') {
       (async () => {
         try {
