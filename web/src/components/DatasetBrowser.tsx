@@ -12,7 +12,7 @@ const SORTS = { newest: 'Newest first', popular: 'Most viewed', downloads: 'Most
 // Filters on the left, dataset cards on the right. Used on the home page (after the
 // slider) and on /datasets. Filters live in the address (?theme=…&sort=…) so links can be shared.
 // pageSize: how many cards show at first and per "Load more" (0 = show all).
-export default function DatasetBrowser({ pageSize = 0 }: { pageSize?: any; children?: any }) {
+export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets' }: { pageSize?: any; title?: string; children?: any }) {
   const { datasets, loading, error, themeCounts } = useCatalogue()
   const [params, setParams] = useSearchParams()
   const [mapOf, setMapOf] = useState(null)
@@ -82,14 +82,18 @@ export default function DatasetBrowser({ pageSize = 0 }: { pageSize?: any; child
       </aside>
 
       <section>
-        <div className="results-bar">
-          <span>{loading ? <Skel w={90} h={14} style={{ display: 'inline-block', verticalAlign: 'middle' }} /> : <><b>{shown.length}</b> dataset{shown.length === 1 ? '' : 's'}</>}
-            {theme && <> in <b>{themeOf(theme).label}</b></>}{q && <> matching “{q}”</>}</span>
-          <label>Sort
-            <select value={sort} onChange={(e) => set('sort', e.target.value)}>
-              {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </label>
+        {/* title bar: a blue pill in a white card, with the count on the left and the sort on the right */}
+        <div className="pill-card">
+          <div className="pill-head results-bar">
+            <span className="pill-count">{loading ? <Skel w={70} h={14} style={{ display: 'inline-block', verticalAlign: 'middle' }} /> : <><b>{shown.length}</b> dataset{shown.length === 1 ? '' : 's'}</>}
+              {theme && <> in <b>{themeOf(theme).label}</b></>}{q && <> matching “{q}”</>}</span>
+            <h2 className="pill-title"><Icon name="layers" size={19} /> {title}</h2>
+            <label className="pill-sort"><span>Sort</span>
+              <select value={sort} onChange={(e) => set('sort', e.target.value)} aria-label="Sort datasets">
+                {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+          </div>
         </div>
         {error && <p className="alert error">{error}</p>}
         {loading ? <SkelCards n={pageSize || 9} /> : shown.length === 0

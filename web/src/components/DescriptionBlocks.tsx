@@ -2,11 +2,31 @@
 // Metadata summary, Known limitations). The server sends plain-text blocks, never HTML.
 const CALLOUT = /^(known limitations|limitations|data quality)/i
 
+// a paragraph that is only "Label: value" lines (Target, Frequency, Data Format ...)
+const isFacts = (b, i) => i > 0 && b.type !== 'list' && b.lines?.length && b.lines.every((l) => l.label && l.text)
+  && !(b.lines.length === 1 && CALLOUT.test(b.lines[0].label || ''))
+
 export default function DescriptionBlocks({ blocks, fallback }: { blocks?: any; fallback?: any; children?: any }) {
   if (!blocks?.length) return <p className="detail-desc">{fallback || 'No description yet.'}</p>
+  // consecutive "Label: value" paragraphs become one table of facts (label column + value column)
+  const grouped: any[] = []
+  blocks.forEach((b, i) => {
+    if (isFacts(b, i)) {
+      const last = grouped[grouped.length - 1]
+      if (last?.type === 'facts') last.lines.push(...b.lines)
+      else grouped.push({ type: 'facts', lines: [...b.lines] })
+    } else grouped.push(b)
+  })
   return (
     <div className="desc-blocks">
-      {blocks.map((b, i) => {
+      {grouped.map((b, i) => {
+        if (b.type === 'facts') {
+          return (
+            <dl key={i} className="meta-grid">
+              {b.lines.map((l, j) => <div key={j}><dt>{l.label}</dt><dd>{l.text}</dd></div>)}
+            </dl>
+          )
+        }
         if (b.type === 'list') {
           if (b.items.filter((it) => it.label).length < Math.max(2, b.items.length / 2)) {
             return (
