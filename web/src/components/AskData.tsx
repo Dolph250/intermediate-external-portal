@@ -237,7 +237,7 @@ function shrink(file) {
 
 // ---------------------------------------------------------------- panel
 export default function AskData({ ask, models, loadHistory, rate, portal = 'geohub', title = 'GeoHub AI Assistant',
-  subtitle = 'Answers from the catalogued tables', suggestions = [], onMap }: { ask?: any; models?: any; loadHistory?: any; rate?: any; portal?: any; title?: any; subtitle?: any; suggestions?: any; onMap?: any; children?: any }) {
+  subtitle = 'Answers from the catalogued tables', suggestions = [], onMap, canDownload }: { ask?: any; models?: any; loadHistory?: any; rate?: any; portal?: any; title?: any; subtitle?: any; suggestions?: any; onMap?: any; canDownload?: (turn: any) => Promise<boolean> | boolean; children?: any }) {
   const saved = useMemo(read, [])
   const [session, setSession] = useState(() => saved.session || newSession())
   const [restored, setRestored] = useState(false)
@@ -430,7 +430,11 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
                 </div>)}
               <div className="askd-meta">
                 {t.rows?.length > 0 && (
-                  <button type="button" className="askd-link" onClick={() => downloadCsv(t.columns, t.rows, t.title || t.q)}>
+                  <button type="button" className="askd-link" onClick={async () => {
+                    // the portal may require access to the source datasets before the file is saved
+                    if (canDownload && !(await canDownload(t))) return
+                    downloadCsv(t.columns, t.rows, t.title || t.q)
+                  }}>
                     <Svg d={I.down} size={14} /> CSV</button>)}
                 {t.geojson?.features?.length > 0 && onMap && (
                   <button type="button" className="askd-link" onClick={() => onMap(t.geojson, t.title || t.q)}>
