@@ -7,6 +7,8 @@ import { getMyAccess, requestAccess } from '../../services/api'
 import { accessFor } from '../../services/myAccess'
 import { datasetKind, downloadDatasetAs, formatsFor, type DownloadProgress } from './zipDownload'
 import { SkelLines } from '../Skeleton'
+import Swal from 'sweetalert2'
+import { TermsModal, TERMS_VERSION } from '../TermsOfUse'
 
 const mb = (n: number) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0)
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -85,6 +87,8 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
   const [mine, setMine] = useState(null)
   const [form, setForm] = useState({ usageType: 'NON_COMMERCIAL', purposes: [], note: '' })
   const [busy, setBusy] = useState(false)
+  const [accepted, setAccepted] = useState(false)       // "I accept the terms of use" (required)
+  const [showTerms, setShowTerms] = useState(false)
   const [msg, setMsg] = useState(null)
   const [err, setErr] = useState(null)
   const [zipping, setZipping] = useState(false)
@@ -182,11 +186,21 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
   const submit = async (e) => {
     e.preventDefault(); setErr(null)
     if (!form.purposes.length) return setErr('Choose at least one purpose.')
+    if (!accepted) {
+      const r = await Swal.fire({
+        icon: 'warning', title: 'Please accept the terms and conditions',
+        text: 'Tick “I have read and accept the Terms of use and data disclaimer” to continue.',
+        confirmButtonText: 'Read the terms', showCancelButton: true, cancelButtonText: 'OK',
+        confirmButtonColor: '#0079A8',
+      })
+      if (r.isConfirmed) setShowTerms(true)
+      return
+    }
     setBusy(true)
     try {
       // portalUrl: the approval email's buttons open this dataset on the portal
       const portalUrl = `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}`
-      const r = await requestAccess({ fqn: d.fqn, ...form, portalUrl })
+      const r = await requestAccess({ fqn: d.fqn, ...form, portalUrl, acceptedTerms: true, termsVersion: TERMS_VERSION })
       // public datasets are approved at once by the server; restricted ones wait for a data steward
       setMsg(r.status === 'approved' ? 'Access granted. Your download and token are below, and were emailed to you.'
                                      : 'Request sent. This dataset is restricted, so an RSA data steward reviews it; you will get an email.')
@@ -220,10 +234,16 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
                   placeholder="Project, organisation, expected outputs…" /></label>
       {err && <p className="alert error">{err}</p>}
       {msg && <p className="alert success">{msg}</p>}
+      <label className={`terms-accept ${accepted ? 'on' : ''}`}>
+        <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+        <span>I have read and accept the{' '}
+          <a href="#terms" onClick={(e) => { e.preventDefault(); setShowTerms(true) }}>Terms of use and data disclaimer</a>.</span>
+      </label>
       <p className="muted small">{d.restricted ? 'Restricted dataset: an RSA data steward reviews the request.'
         : 'Public dataset: automatic approval, one click and the download is yours.'}</p>
       <button className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : d.restricted ? 'Request access' : 'Get access now'}</button>
     </form>
+    {showTerms && <TermsModal onClose={() => setShowTerms(false)} onAccept={() => setAccepted(true)} />}
     </>
   )
 }

@@ -31,7 +31,7 @@ export default function HomePage() {
 
       <section className="container cta">
         <div>
-          <h2>Need data for research, planning or business?</h2>
+          <h2>Need data for research, planning or development?</h2>
           <p>Create a free account and get access to any public dataset at once, from Python, R, Jupyter or Excel.</p>
         </div>
         <Link to="/signup" className="btn btn-light">Create an account <Icon name="arrow" size={16} /></Link>

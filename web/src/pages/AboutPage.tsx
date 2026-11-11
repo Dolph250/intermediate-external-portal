@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { useCatalogue } from '../context/CatalogueContext'
 import { fmtNumber } from '../services/format'
+import { TermsContent } from '../components/TermsOfUse'
 
 const SLIDES = `${import.meta.env.BASE_URL}slides`
 // Cards like the internal dashboard's: a brand gradient over a faint satellite photo (styles: .sat-card)
@@ -50,35 +51,11 @@ export default function AboutPage() {
           <li className="sat-card t-yellow" style={satBg}><b>Use</b><span>Your personal token works from Python, R, Jupyter, Excel or any HTTP client.</span></li>
         </ol>
       </section>
-      <section className="container terms" id="terms">
+      <section className="container terms terms-highlight" id="terms">
         <h2 className="section-title"><i /> Terms of use and data disclaimer</h2>
-        <h3>Data ownership</h3>
-        <ul>
-          <li>Each dataset remains the property of the institution that produced it (the data owner named on the
-              dataset page). The Rwanda Space Agency catalogues and shares it on the owner's behalf.</li>
-          <li>Cite the data owner and “Rwanda Space Agency, Geospatial Data Portal” as the source in any product,
-              publication or service that uses the data.</li>
-        </ul>
-        <h3>Access and use</h3>
-        <ul>
-          <li>Data is provided for the purpose stated in your request and under the licence or terms shown on the
-              dataset page. Commercial use needs that use to be stated and approved.</li>
-          <li>Restricted datasets are shared only with approved users. Do not redistribute them, and do not share
-              your personal token: it works only for the datasets and the period it was issued for.</li>
-          <li>Access may be suspended or revoked if the terms are not respected. Every download and API call is logged.</li>
-          <li>Your name, email, phone and organisation are stored only to process and audit data requests.</li>
-        </ul>
-        <h3>Limitations of data and analyses</h3>
-        <ul>
-          <li>Datasets are provided “as is”. They reflect the source and date shown in their metadata and may be
-              incomplete, out of date or contain errors; check the metadata before relying on them.</li>
-          <li><b>Insights, statistics, maps and other analytical outputs produced from these datasets, on this portal or
-              elsewhere, are not official figures</b> unless they have been validated against the latest authoritative
-              data by the relevant data-owning institution.</li>
-          <li>The Rwanda Space Agency and the data owners are not liable for decisions or losses resulting from the
-              use of the data or of analyses derived from it.</li>
-          <li>Found an error? Write to <a href="mailto:info@space.gov.rw">info@space.gov.rw</a> with the dataset name.</li>
-        </ul>
+        <p className="terms-lead"><b>Please read before you download.</b> Everyone who downloads a dataset or uses
+          an API token accepts these terms.</p>
+        <TermsContent />
         <Link to="/datasets" className="btn btn-primary">Start exploring <Icon name="arrow" size={16} /></Link>
       </section>
     </>

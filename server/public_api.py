@@ -1730,6 +1730,8 @@ def request_access(payload: dict = Body(...), authorization: str = Header(defaul
         raise HTTPException(400, "Choose commercial or non-commercial use.")
     if not purposes or set(purposes) - access.PURPOSES:
         raise HTTPException(400, "Choose at least one purpose.")
+    if payload.get("acceptedTerms") is not True:          # ticked "I accept the terms of use"
+        raise HTTPException(400, "Please accept the Terms of use and data disclaimer to continue.")
     db_ = access.load()
     if any(r["dataset"] == row["fqn"] and r["email"].lower() == u["email"].lower()
            and r.get("source") == "public"                 # an internal request is another portal's
@@ -1745,6 +1747,8 @@ def request_access(payload: dict = Body(...), authorization: str = Header(defaul
         # the email's buttons open this dataset on the portal; images get GeoTIFF links
         "portalUrl": (os.environ.get("PUBLIC_PORTAL_URL") or payload.get("portalUrl") or "").rstrip("/"),
         "dataKinds": {row["fqn"]: "raster" if row.get("dataType") == "Raster" else "other"},
+        # proof of acceptance: which version of the terms, and when
+        "termsAccepted": {"version": str(payload.get("termsVersion") or "")[:20], "at": time.strftime("%Y-%m-%d %H:%M")},
     }
     auto = AUTO_APPROVE and not entry["restricted"]
     if auto:                                     # public portal: approved at once, still revocable
