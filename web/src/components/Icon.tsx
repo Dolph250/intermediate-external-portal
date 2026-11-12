@@ -6,7 +6,7 @@ import {
   InformationCircleIcon, ChartIncreaseIcon, MoreVerticalIcon, Image01Icon, ZoomInAreaIcon, PolygonIcon,
   Table01Icon, FlashIcon, Wifi01Icon, Bus01Icon, DropletIcon, School01Icon, MapsIcon, Linkedin01Icon,
   Facebook01Icon, WhatsappIcon, InstagramIcon, YoutubeIcon, NewTwitterIcon, Mining01Icon, Leaf01Icon,
-  Plant01Icon, Building03Icon, ListViewIcon, Fire02Icon, UserGroupIcon, MoneyBag02Icon, Shield01Icon,
+  Plant01Icon, Building03Icon, ListViewIcon, Fire02Icon, UserGroupIcon, Factory01Icon, Tree06Icon, TractorIcon, DashboardSquare01Icon,
 } from '@hugeicons/core-free-icons'
 
 // Hugeicons (https://hugeicons.com, free stroke-rounded set). Only the icons listed here end up
@@ -26,7 +26,8 @@ const ICONS: Record<string, Glyph> = {
   // themes
   flash: FlashIcon, tower: Wifi01Icon, bus: Bus01Icon, water: DropletIcon, school: School01Icon, map: MapsIcon,
   mining: Mining01Icon, leaf: Leaf01Icon, plant: Plant01Icon, building: Building03Icon,
-  fire: Fire02Icon, people: UserGroupIcon, money: MoneyBag02Icon, shield: Shield01Icon,
+  fire: Fire02Icon, people: UserGroupIcon, factory: Factory01Icon, tree: Tree06Icon, tractor: TractorIcon,
+  zoning: DashboardSquare01Icon,
   // brands
   linkedin: Linkedin01Icon, facebook: Facebook01Icon, whatsapp: WhatsappIcon, instagram: InstagramIcon,
   youtube: YoutubeIcon, x: NewTwitterIcon,
