@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import InputIcon from '../components/InputIcon'
 import AuthLayout from './AuthLayout'
 import PasswordInput from '../components/PasswordInput'
 import Icon from '../components/Icon'
@@ -25,7 +26,7 @@ export default function SignInPage() {
       {params.get('reason') === 'request' && <p className="alert info">Sign in to request data. No account yet? Create one below, it's free; the request form opens right after.</p>}
       {params.get('reset') === '1' && <p className="alert success">Your password was changed. Sign in with your new password.</p>}
       <form className="form" onSubmit={submit}>
-        <label>Email<input type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="you@example.com" /></label>
+        <label>Email<InputIcon icon="mail" type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="you@example.com" /></label>
         <label>Password<PasswordInput autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
         <p className="auth-forgot"><Link to={`/forgot-password${f.email ? `?email=${encodeURIComponent(f.email)}` : ''}`}>Forgot password?</Link></p>
         {err && <p className="alert error">{err}</p>}

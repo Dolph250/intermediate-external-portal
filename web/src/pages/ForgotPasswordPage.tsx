@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import InputIcon from '../components/InputIcon'
 import AuthLayout from './AuthLayout'
 import { forgotPassword } from '../services/api'
 
@@ -31,7 +32,7 @@ export default function ForgotPasswordPage() {
         </div>
       ) : (
         <form className="form" onSubmit={submit} noValidate>
-          <label>Email<input type="email" autoComplete="email" required autoFocus value={email}
+          <label>Email<InputIcon icon="mail" type="email" autoComplete="email" required autoFocus value={email}
                              onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
           {err && <p className="alert error">{err}</p>}
           <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AuthLayout from './AuthLayout'
 import PasswordInput from '../components/PasswordInput'
 import Icon from '../components/Icon'
+import InputIcon from '../components/InputIcon'
 import { useAuth } from '../context/AuthContext'
 
 export const passwordIsValid = (p) =>
@@ -38,13 +39,13 @@ export default function SignUpPage() {
     <AuthLayout title="Create your account" subtitle="Free. You can request datasets as soon as your account is created.">
       <form className="form" onSubmit={submit} noValidate>
         <div className="form-row">
-          <label>First name *<input required value={f.firstName} onChange={upd('firstName')} autoComplete="given-name" /></label>
-          <label>Last name *<input required value={f.lastName} onChange={upd('lastName')} autoComplete="family-name" /></label>
+          <label>First name *<InputIcon icon="user" required value={f.firstName} onChange={upd('firstName')} autoComplete="given-name" /></label>
+          <label>Last name *<InputIcon icon="user" required value={f.lastName} onChange={upd('lastName')} autoComplete="family-name" /></label>
         </div>
-        <label>Email *<input type="email" required value={f.email} onChange={upd('email')} autoComplete="email" placeholder="you@example.com" /></label>
+        <label>Email *<InputIcon icon="mail" type="email" required value={f.email} onChange={upd('email')} autoComplete="email" placeholder="you@example.com" /></label>
         <div className="form-row">
-          <label>Phone number *<input type="tel" required value={f.phone} onChange={upd('phone')} autoComplete="tel" placeholder="+250 788 123 456" /></label>
-          <label>Organisation<input value={f.organisation} onChange={upd('organisation')} autoComplete="organization" placeholder="University, company…" /></label>
+          <label>Phone number *<InputIcon icon="phone" type="tel" required value={f.phone} onChange={upd('phone')} autoComplete="tel" placeholder="+250 788 123 456" /></label>
+          <label>Organisation<InputIcon icon="institution" value={f.organisation} onChange={upd('organisation')} autoComplete="organization" placeholder="University, company…" /></label>
         </div>
         <label>Password *<PasswordInput autoComplete="new-password" value={f.password} onChange={upd('password')} /></label>
         <p className="hint">8–64 characters with uppercase, lowercase, a number and a special character.</p>

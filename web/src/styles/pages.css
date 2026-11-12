@@ -582,10 +582,10 @@ html[data-theme="dark"] .site-main .terms-lead { background: #3A2A0B; color: #F5
   animation: pmap-fade .2s ease-out; }
 .terms-modal { width: min(760px, 100%); max-height: min(86vh, 900px); display: flex; flex-direction: column; background: var(--surface);
   border-radius: 18px; box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .45); overflow: hidden; animation: pmap-rise .3s cubic-bezier(.2, .8, .2, 1); }
-.terms-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px;
-  background: linear-gradient(90deg, #0B3C5D, #0079A8 60%, #009DD7); color: #fff; }
-.terms-modal-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.15rem; color: #fff; }
-.terms-x { border: 0; background: rgba(255, 255, 255, .16); color: #fff; width: 34px; height: 34px; border-radius: 10px; cursor: pointer; display: grid; place-items: center; }
+.terms-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px 9px 20px;
+  background: var(--rsa-blue-dark); color: #fff; }
+.terms-modal-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.02rem; color: #fff; }
+.terms-x { border: 0; background: rgba(255, 255, 255, .16); color: #fff; width: 30px; height: 30px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
 .terms-x:hover { background: rgba(255, 255, 255, .28); }
 .terms-modal-body { overflow: auto; padding: 8px 24px 16px; }
 .terms-modal-body h3 { margin-top: 16px; }
@@ -613,7 +613,7 @@ html[data-theme="dark"] .site-main .terms-lead { background: #3A2A0B; color: #F5
   background: var(--surface); border: 1px solid var(--line); border-radius: 16px; cursor: pointer; animation: card-in .35s ease both;
   transition: transform .25s cubic-bezier(.2, .8, .2, 1), box-shadow .25s ease, border-color .2s ease; }
 .drow:hover, .drow:focus-visible { transform: translateY(-2px); border-color: rgba(0, 157, 215, .45);
-  box-shadow: 0 16px 34px -24px rgba(0, 60, 100, .55); outline: none; }
+  box-shadow: none; outline: none; }
 /* the same size for every dataset, however long its title */
 .drow-photo { position: relative; width: 172px; height: 116px; border-radius: 12px; overflow: hidden;
   background-size: cover; background-position: center; }

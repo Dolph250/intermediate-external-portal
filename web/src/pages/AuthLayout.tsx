@@ -18,10 +18,6 @@ export default function AuthLayout({ title, subtitle, children }: { title?: any;
               <li><span><Icon name="filelock" size={18} /></span>Request datasets that are not yet published on the portal</li>
               <li><span><Icon name="api" size={18} /></span>Use your token from Python, R, Jupyter or Excel</li>
             </ul>
-            <div className="auth-cards" aria-hidden="true">
-              <div className="auth-mini"><i><Icon name="check" size={18} /></i><div><b>Access approved</b><span>Data request · by email</span></div></div>
-              <div className="auth-mini auth-mini-2"><i><Icon name="download" size={18} /></i><div><b>Dataset downloaded</b><span>GeoJSON · CSV · Shapefile</span></div></div>
-            </div>
           </div>
           <p className="auth-foot"><Icon name="satellite" size={15} /> Rwanda Space Agency · Geospatial Data Portal</p>
         </div>
