@@ -29,8 +29,9 @@
 /* ===== dataset cards ===== */
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 22px; }
 .dcard { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
-  box-shadow: var(--shadow); color: inherit; text-decoration: none !important; transition: transform .18s, box-shadow .18s, border-color .18s; min-width: 0; }
-.dcard:hover { transform: translateY(-4px); box-shadow: var(--shadow-lg); border-color: rgba(0, 157, 215, .45); }
+  box-shadow: none; color: inherit; text-decoration: none !important; transition: transform .18s, border-color .18s; min-width: 0; }
+/* no shadows on cards (Airbnb-like): only the border turns blue */
+.dcard:hover { transform: translateY(-4px); box-shadow: none; border-color: rgba(0, 157, 215, .45); }
 .dcard-img { height: 210px; position: relative; background: #0B3C5D; }
 .dcard-clip { position: absolute; inset: 0; overflow: hidden; }
 .dcard-photo { position: absolute; inset: 0; background-size: cover; background-position: center; }
@@ -241,7 +242,7 @@ html[data-theme="dark"] .pmap .leaflet-bar a { background: var(--surface); color
 
 /* ---- Dataset cards: lift and zoom a little on hover, the picture zooms inside its frame ---- */
 .dcard { transition: transform .28s cubic-bezier(.2, .8, .2, 1), box-shadow .28s ease, border-color .2s ease; will-change: transform; }
-.dcard:hover, .dcard:focus-within { transform: translateY(-6px) scale(1.025); box-shadow: 0 22px 44px -20px rgba(0, 60, 100, .5), 0 4px 12px -6px rgba(0, 0, 0, .18);
+.dcard:hover, .dcard:focus-within { transform: translateY(-4px); box-shadow: none;
   border-color: rgba(0, 157, 215, .5); z-index: 2; }
 .dcard-photo { transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
 .dcard:hover .dcard-photo { transform: scale(1.07); }

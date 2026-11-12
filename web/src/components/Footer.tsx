@@ -17,7 +17,7 @@ export default function Footer() {
       <div className="container footer-grid">
         <div className="footer-about">
           <div className="footer-brand">
-            <span className="footer-logo"><img src={`${import.meta.env.BASE_URL}rsa-logo.png`} alt="RSA"
+            <span className="footer-logo"><img src={`${import.meta.env.BASE_URL}rsa-logo-dark.png?v=3`} alt="RSA"
               onError={(e) => { e.currentTarget.style.display = 'none' }} /></span>
             <div><b>Rwanda Space Agency</b><span>Geospatial Data Portal</span></div>
           </div>

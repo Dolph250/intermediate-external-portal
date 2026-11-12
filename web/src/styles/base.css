@@ -118,3 +118,9 @@ html[data-theme="dark"] .tag { color: var(--rsa-light); }
 .empty { text-align: center; padding: 50px 20px; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 
 @media (max-width: 640px) { .form-row { grid-template-columns: 1fr; } body { font-size: 15px; } }
+
+/* inputs with their icon inside, on the left */
+.in-ic { position: relative; display: block; }
+.in-ic > svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
+.in-ic > input { padding-left: 42px !important; }
+.in-ic:focus-within > svg { color: var(--rsa-blue-dark); }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import InputIcon from './InputIcon'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Icon from './Icon'
 import { useAuth } from '../context/AuthContext'
@@ -124,19 +125,19 @@ function RequestDataModal({ preselect, asked = '', onClose }: { preselect?: any;
           <form className="form modal-body" onSubmit={submit} noValidate>
             <h3 className="rq-section">Your details</h3>
             <div className="form-row">
-              <label>First name *<input ref={first} required value={f.firstName} onChange={upd('firstName')} autoComplete="given-name" /></label>
-              <label>Last name *<input required value={f.lastName} onChange={upd('lastName')} autoComplete="family-name" /></label>
+              <label>First name *<InputIcon icon="user" ref={first} required value={f.firstName} onChange={upd('firstName')} autoComplete="given-name" /></label>
+              <label>Last name *<InputIcon icon="user" required value={f.lastName} onChange={upd('lastName')} autoComplete="family-name" /></label>
             </div>
             <div className="form-row">
-              <label>Email *<input type="email" value={f.email} readOnly className="readonly" title="Emails about this request go to your account email" /></label>
-              <label>Phone number *<input type="tel" required value={f.phone} onChange={upd('phone')} autoComplete="tel" placeholder="+250 788 123 456" /></label>
+              <label>Email *<InputIcon icon="mail" type="email" value={f.email} readOnly className="readonly" title="Emails about this request go to your account email" /></label>
+              <label>Phone number *<InputIcon icon="phone" type="tel" required value={f.phone} onChange={upd('phone')} autoComplete="tel" placeholder="+250 788 123 456" /></label>
             </div>
             <p className="hint">Emails about this request go to your account email.</p>
 
             <h3 className="rq-section">Institution</h3>
             <div className="form-row">
-              <label>Institution name *<input required value={f.institution} onChange={upd('institution')} autoComplete="organization" placeholder="University, ministry, company…" /></label>
-              <label>Institution email *<input type="email" required value={f.institutionEmail} onChange={upd('institutionEmail')} placeholder="info@institution.rw" /></label>
+              <label>Institution name *<InputIcon icon="institution" required value={f.institution} onChange={upd('institution')} autoComplete="organization" placeholder="University, ministry, company…" /></label>
+              <label>Institution email *<InputIcon icon="mail" type="email" required value={f.institutionEmail} onChange={upd('institutionEmail')} placeholder="info@institution.rw" /></label>
             </div>
 
             <h3 className="rq-section">Your request</h3>

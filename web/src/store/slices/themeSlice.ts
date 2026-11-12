@@ -1,13 +1,9 @@
 // Light / dark mode, remembered per browser and applied as <html data-theme> (see store/index.ts).
 import { createSlice } from '@reduxjs/toolkit'
 
-const initial = (): boolean => {
-  try {
-    const saved = localStorage.getItem('rsa-portal-theme')
-    if (saved) return saved === 'dark'
-  } catch {}
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches || false
-}
+// The portal is light only (decided November 2026): the toggle is gone and a dark choice saved
+// earlier is ignored. The dark styles stay in the CSS should it come back.
+const initial = (): boolean => false
 
 const themeSlice = createSlice({
   name: 'theme',

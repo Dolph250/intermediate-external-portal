@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
 import CountUp from '../components/CountUp'
 import RequestDataButton from '../components/RequestData'
@@ -20,8 +20,6 @@ const many = (n: number) => (n >= 10 ? `${Math.floor(n / 10) * 10}+ datasets` : 
 export default function HomePage() {
   const { datasets, stats, themeCounts, loading } = useCatalogue()
   const { user } = useAuth()
-  const navigate = useNavigate()
-  const [q, setQ] = useState('')
   useReveal([loading])
 
   const sectors = useMemo(() => {
@@ -31,14 +29,10 @@ export default function HomePage() {
       .map(([k, t]) => ({ key: k, ...t, n: n[k] || 0 }))
       .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label))
   }, [themeCounts])
+  // only sectors that have published datasets (all of them while the catalogue loads)
   const institutions = useMemo(() => new Set(datasets.map((d) => d.provider || d.source).filter(Boolean)).size, [datasets])
   const total = stats?.datasets ?? datasets.length
   const busy = loading && !datasets.length
-
-  const search = (e) => {
-    e.preventDefault()
-    navigate(`/datasets${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`)
-  }
 
   return (
     <div className="lux">
@@ -48,7 +42,7 @@ export default function HomePage() {
         <div className="lux-hero-word" data-parallax="0.12" aria-hidden="true">RWANDA</div>
         <div className="container lux-hero-inner">
           <p className="lux-kicker lux-rise" style={{ animationDelay: '.05s' }}>Rwanda Space Agency</p>
-          <h1 className="lux-rise" style={{ animationDelay: '.15s' }}>Geospatial<br /><span>Data Portal</span></h1>
+          <h1 className="lux-rise" style={{ animationDelay: '.15s' }}>Geospatial Data Portal</h1>
           <p className="lux-lead lux-rise" style={{ animationDelay: '.3s' }}>
             Rwanda's national platform for sharing geospatial data: datasets from many sectors and institutions
             in one searchable place, to support informed decision-making.</p>
@@ -56,12 +50,6 @@ export default function HomePage() {
             <Icon name="filelock" size={18} />
             <span>The portal publishes the datasets that are open to everyone. Datasets that are not yet published
               can be <b>requested</b> from the Rwanda Space Agency, right here on the portal.</span></p>
-          <form className="lux-search lux-rise" style={{ animationDelay: '.5s' }} onSubmit={search} role="search">
-            <Icon name="search" size={20} />
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)}
-                   placeholder="Search datasets: roads, schools, rainfall, land cover…" aria-label="Search datasets" />
-            <button type="submit" className="btn btn-primary"><Icon name="search" size={16} /> Search</button>
-          </form>
           <div className="lux-actions lux-rise" style={{ animationDelay: '.6s' }}>
             <Link to="/datasets" className="btn btn-primary btn-lg"><Icon name="compass" size={18} /> Explore datasets</Link>
             <a href="#about-portal" className="btn btn-ghost btn-lg"><Icon name="info" size={18} /> About the portal</a>
@@ -95,7 +83,9 @@ export default function HomePage() {
       <section className="container lux-intro" id="about-portal">
         <div className="lux-intro-text" data-reveal>
           <p className="lux-eyebrow">About the portal</p>
-          <h2 className="lux-display">One place for Rwanda's<br />geospatial data</h2>
+          <h2 className="lux-display">One place for Rwanda's geospatial data</h2>
+          <div className="lux-intro-photo" style={{ backgroundImage: `url("${SLIDES}/imagery.jpg")` }} role="img"
+               aria-label="Satellite over Rwanda" />
         </div>
         <div className="lux-intro-body" data-reveal style={{ transitionDelay: '120ms' }}>
           <p>The Geospatial Data Portal brings together maps and spatial datasets produced by the Rwanda Space
@@ -118,7 +108,8 @@ export default function HomePage() {
             ['02', 'pin', 'Visualise and understand', 'Preview a dataset on the map and read its description, coverage, attributes and metadata.'],
             ['03', 'download', 'Access or request', 'Download published datasets or use them from your own tools; request the ones not yet published.'],
           ].map(([n, icon, h, p], i) => (
-            <article key={n} className="lux-step" data-reveal style={{ transitionDelay: `${i * 120}ms` }}>
+            <article key={n} className="lux-step sat-card t-sky" data-reveal
+                     style={{ transitionDelay: `${i * 120}ms`, ['--sat-photo' as any]: `url("${SLIDES}/satellite-card.jpg")` }}>
               <span className="lux-step-n">{n}</span>
               <Icon name={icon} size={26} />
               <h3>{h}</h3>
@@ -138,7 +129,7 @@ export default function HomePage() {
           <Link to="/datasets" className="lux-link">View the whole catalogue <Icon name="arrow" size={16} /></Link>
         </div>
         <div className="lux-sector-grid">
-          {sectors.map((s, i) => (
+          {sectors.filter((s) => busy || s.n > 0).map((s, i) => (
             <Link key={s.key} to={`/datasets?theme=${encodeURIComponent(s.key)}`} className="lux-sector"
                   data-reveal="zoom" style={{ transitionDelay: `${(i % 4) * 80}ms` }}>
               <span className="lux-sector-img" style={{ backgroundImage: `url("${s.image}")` }} />
@@ -146,7 +137,7 @@ export default function HomePage() {
                 <span className="lux-sector-ic"><Icon name={s.icon} size={20} /></span>
                 <span>
                   <b>{s.label}</b>
-                  <small>{busy ? 'Loading…' : s.n ? many(s.n) : 'Available on request'}</small>
+                  <small>{busy ? 'Loading…' : many(s.n)}</small>
                 </span>
                 <Icon name="arrow" size={16} />
               </span>
