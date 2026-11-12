@@ -7,6 +7,7 @@ import {
   Table01Icon, FlashIcon, Wifi01Icon, Bus01Icon, DropletIcon, School01Icon, MapsIcon, Linkedin01Icon,
   Facebook01Icon, WhatsappIcon, InstagramIcon, YoutubeIcon, NewTwitterIcon, Mining01Icon, Leaf01Icon,
   Plant01Icon, Building03Icon, ListViewIcon, Fire02Icon, UserGroupIcon, Factory01Icon, Tree06Icon, TractorIcon, DashboardSquare01Icon,
+  Home01Icon, Database01Icon, FileLockedIcon, Compass01Icon, UserAdd01Icon, Building02Icon,
 } from '@hugeicons/core-free-icons'
 
 // Hugeicons (https://hugeicons.com, free stroke-rounded set). Only the icons listed here end up
@@ -21,6 +22,8 @@ const ICONS: Record<string, Glyph> = {
   check: Tick02Icon, copy: Copy01Icon, pin: Location01Icon, mail: Mail01Icon, phone: Call02Icon,
   menu: Menu01Icon, satellite: Satellite03Icon, api: ApiIcon, info: InformationCircleIcon,
   trending: ChartIncreaseIcon, dots: MoreVerticalIcon, list: ListViewIcon,
+  home: Home01Icon, database: Database01Icon, filelock: FileLockedIcon, compass: Compass01Icon,
+  useradd: UserAdd01Icon, institution: Building02Icon,
   // map layers and downloads
   image: Image01Icon, zoomin: ZoomInAreaIcon, vector: PolygonIcon, table: Table01Icon,
   // themes

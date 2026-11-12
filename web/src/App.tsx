@@ -46,7 +46,7 @@ export default function App() {
         </Suspense>
       </main>
       {!bare && <Footer />}
-      <Suspense fallback={null}><ChatWidget /></Suspense>
+      {!bare && <Suspense fallback={null}><ChatWidget /></Suspense>}
     </>
   )
 }

@@ -31,7 +31,7 @@ export default function AboutPage() {
               <span>Datasets available for download and analysis</span>
             </div>
             {themes > 0 && <div className="about-stat small">
-              <b>{themes}</b><span>Themes, from electricity and telecom to water and imagery</span>
+              <b>{themes}</b><span>Sectors, from agriculture and disasters to transport and water</span>
             </div>}
           </div>
         </div>
