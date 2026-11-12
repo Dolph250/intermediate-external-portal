@@ -1,8 +1,14 @@
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
+import { TermsModal } from './TermsOfUse'
 
 export default function Footer() {
   const year = new Date().getFullYear()
+  const [terms, setTerms] = useState(false)
+  // the same pop-up as on the download form; the link still works (About page) without JavaScript
+  const openTerms = (e: React.MouseEvent) => { e.preventDefault(); setTerms(true) }
   return (
     <footer className="site-footer">
       <svg className="footer-wave" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true">
@@ -33,7 +39,7 @@ export default function Footer() {
                      title="User guide: find, view, request and use Rwanda's geospatial data (PDF)">User guide (PDF)</a></li></ul></div>
         <div><h4 className="u-orange">Account</h4>
           <ul><li><Link to="/signin">Sign in</Link></li><li><Link to="/signup">Sign up</Link></li>
-              <li><Link to="/about#terms">Terms of use</Link></li></ul></div>
+              <li><Link to="/about#terms" onClick={openTerms}>Terms and conditions</Link></li></ul></div>
         <div><h4 className="u-blue">Contact</h4>
           <ul className="contact">
             <li><Icon name="pin" size={16} /> KG 17 Ave, Remera, Hallmark Center, 4th Floor, Kigali, Rwanda</li>
@@ -41,7 +47,11 @@ export default function Footer() {
             <li><Icon name="phone" size={16} /> <a href="tel:+250788319893">+250 788 319 893</a></li>
           </ul></div>
       </div>
-      <div className="container footer-bottom">© {year} Rwanda Space Agency · Geospatial Data Portal. All rights reserved.</div>
+      <div className="container footer-bottom">
+        <span>© {year} Rwanda Space Agency · Geospatial Data Portal. All rights reserved.</span>
+        <a href="#terms" className="footer-terms" onClick={openTerms}>Terms and conditions</a>
+      </div>
+      {terms && createPortal(<TermsModal onClose={() => setTerms(false)} />, document.body)}
     </footer>
   )
 }

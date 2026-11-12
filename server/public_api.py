@@ -1512,6 +1512,21 @@ def raster_layer(fqn: str, authorization: str = Header(default=""), session: str
                              "Cache-Control": "public, max-age=600"})
 
 
+@app.get("/stats/top")
+def stats_top(n: int = 10):
+    """The most viewed and the most downloaded published datasets (for the internal dashboard's
+    charts). Only published datasets, and only the figures their cards already show."""
+    n = max(1, min(int(n or 10), 30))
+    rows = _with_stats(catalogue())
+    pick = lambda key: [{"fqn": r["fqn"], "title": r["title"], "theme": r["theme"],
+                         "views": r["views"], "downloads": r["downloads"]}
+                        for r in sorted(rows, key=lambda r: (-r[key], r["title"])) if r[key] > 0][:n]
+    return {"viewed": pick("views"), "downloaded": pick("downloads"),
+            "totals": {"datasets": len(rows), "views": sum(r["views"] for r in rows),
+                       "downloads": sum(r["downloads"] for r in rows)},
+            "at": time.strftime("%Y-%m-%d %H:%M")}
+
+
 @app.post("/datasets/{fqn}/view")
 def view(fqn: str, payload: dict = Body(default={}), x_forwarded_for: str = Header(default=""),
          authorization: str = Header(default="")):

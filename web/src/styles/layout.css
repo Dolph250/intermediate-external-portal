@@ -80,7 +80,10 @@ html[data-theme="dark"] .brand b { color: var(--rsa-light); }
 .socials a { width: 48px; height: 48px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; color: #fff;
   border: 1px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .1); font-weight: 700; text-decoration: none !important; }
 .socials a:hover { background: rgba(255, 255, 255, .22); }
-.footer-bottom { border-top: 1px solid rgba(255, 255, 255, .2); padding: 22px 0 28px; text-align: center; color: rgba(255, 255, 255, .85); font-size: .92rem; }
+.footer-bottom { border-top: 1px solid rgba(255, 255, 255, .2); padding: 22px 0 28px; text-align: center; color: rgba(255, 255, 255, .85); font-size: .92rem;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; }
+.footer-terms { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.footer-terms:hover { color: #FFD200; }
 @media (max-width: 960px) { .footer-grid { grid-template-columns: 1fr 1fr; } .footer-about { grid-column: 1 / -1; } }
 @media (max-width: 520px) { .footer-grid { grid-template-columns: 1fr; padding-top: 110px; } }
 

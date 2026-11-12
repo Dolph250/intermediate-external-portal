@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import DatasetCard from './DatasetCard'
+import DatasetRow from './DatasetRow'
 import MapModal from './MapModalLazy'
 import Icon from './Icon'
 import { useCatalogue } from '../context/CatalogueContext'
 import { THEMES, themeKey, themeOf } from '../data/themes'
 import { Skel, SkelCards } from './Skeleton'
+
+const VIEW_KEY = 'gdp.view'
+const savedView = () => { try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid' } catch { return 'grid' } }
 
 const SORTS = { newest: 'Newest first', popular: 'Most viewed', downloads: 'Most downloaded', name: 'Name A–Z' }
 
@@ -24,6 +28,12 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
   const theme = rawTheme ? themeKey(rawTheme) : ''
   const sort = params.get('sort') || 'newest'
   const source = params.get('source') || ''
+  // grid (default) or list; ?view=list in a shared link wins, otherwise the visitor's last choice
+  const view = params.get('view') === 'list' || (!params.get('view') && savedView() === 'list') ? 'list' : 'grid'
+  const setView = (v) => {
+    try { localStorage.setItem(VIEW_KEY, v) } catch { /* private window */ }
+    set('view', v === 'list' ? 'list' : '')
+  }
 
   const set = (k, v) => { const p = new URLSearchParams(params); v ? p.set(k, v) : p.delete(k); setParams(p, { replace: true, preventScrollReset: true }) }
 
@@ -88,11 +98,19 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
             <span className="pill-count">{loading ? <Skel w={70} h={14} style={{ display: 'inline-block', verticalAlign: 'middle' }} /> : <><b>{shown.length}</b> dataset{shown.length === 1 ? '' : 's'}</>}
               {theme && <> in <b>{themeOf(theme).label}</b></>}{q && <> matching “{q}”</>}</span>
             <h2 className="pill-title"><Icon name="layers" size={19} /> {title}</h2>
+            <div className="pill-right">
+            <div className="view-toggle" role="group" aria-label="Show datasets as">
+              <button type="button" className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'}
+                      title="Grid view" onClick={() => setView('grid')}><Icon name="grid" size={16} /></button>
+              <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'}
+                      title="List view" onClick={() => setView('list')}><Icon name="list" size={16} /></button>
+            </div>
             <label className="pill-sort"><span>Sort</span>
               <select value={sort} onChange={(e) => set('sort', e.target.value)} aria-label="Sort datasets">
                 {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </label>
+            </div>
           </div>
         </div>
         {error && <p className="alert error">{error}</p>}
@@ -100,12 +118,20 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
           ? <p className="empty">No dataset matches. Try another keyword or theme.</p>
           : (
             <>
-              <div className="card-grid">
-                {visible.map((d, i) => (
-                  <DatasetCard key={d.fqn} d={d} onMap={setMapOf}
-                               className={pageSize && i >= limit - pageSize ? 'card-in' : ''} />
-                ))}
-              </div>
+              {view === 'list' ? (
+                <div className="row-list">
+                  {visible.map((d, i) => (
+                    <DatasetRow key={d.fqn} d={d} onMap={setMapOf} index={pageSize && i >= limit - pageSize ? i - (limit - pageSize) : i} />
+                  ))}
+                </div>
+              ) : (
+                <div className="card-grid">
+                  {visible.map((d, i) => (
+                    <DatasetCard key={d.fqn} d={d} onMap={setMapOf}
+                                 className={pageSize && i >= limit - pageSize ? 'card-in' : ''} />
+                  ))}
+                </div>
+              )}
               {pageSize > 0 && remaining > 0 && (
                 <div className="load-more">
                   <button type="button" className="btn btn-outline" onClick={loadMore}
