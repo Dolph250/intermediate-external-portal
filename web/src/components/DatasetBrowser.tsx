@@ -78,14 +78,15 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
         </div>
         <div className="filter-box">
           <h3>Theme</h3>
-          <button className={!theme ? 'active' : ''} onClick={() => set('theme', '')}>All themes <em>{datasets.length}</em></button>
+          <button className={!theme ? 'active' : ''} onClick={() => set('theme', '')} style={{ ['--tc' as any]: '#0079A8' }}>
+            <span className="theme-ic"><Icon name="layers" size={15} /></span>All themes <em>{datasets.length}</em></button>
           {/* Only themes with at least one published dataset (and the one picked, if any) */}
           {[...Object.keys(THEMES), ...Object.keys(themeCounts).filter(k => !THEMES[k]).sort()]
             .filter(k => themeCounts[k] || theme === k).map(k => {
             const t = themeOf(k), n = themeCounts[k] || 0
             return (
-              <button key={k} className={theme === k ? 'active' : ''} onClick={() => set('theme', k)}>
-                <i style={{ background: t.color }} />{t.label}<em>{n}</em></button>
+              <button key={k} className={theme === k ? 'active' : ''} onClick={() => set('theme', k)} style={{ ['--tc' as any]: t.color }}>
+                <span className="theme-ic"><Icon name={t.icon || 'layers'} size={15} /></span>{t.label}<em>{n}</em></button>
             )
           })}
         </div>

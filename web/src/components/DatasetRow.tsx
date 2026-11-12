@@ -4,46 +4,34 @@ import { themeOf } from '../data/themes'
 import { teaser } from './DatasetCard'
 import { datasetPath, fmtDate, fmtNumber } from '../services/format'
 
-// The list view of the dataset browser: one wide row per dataset. A theme-coloured edge and photo
-// on the left, the title with a longer teaser and facts in the middle, the figures and the two most
-// used actions on the right. Same data and the same click target as the card.
+// The list view of the dataset browser: one row per dataset. A thumbnail of fixed size (theme on
+// it in the theme colour, Vector / Image at its foot), then the title, two lines of description
+// and one line of small facts with the map button at its end. The whole row opens the dataset.
 export default function DatasetRow({ d, onMap, className = '', index = 0 }: { d?: any; onMap?: any; className?: any; index?: number }) {
   const th = themeOf(d.theme)
   const navigate = useNavigate()
-  const open = (tab?: string) => navigate(datasetPath(d.fqn) + (tab ? `?tab=${tab}` : ''))
-  const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn() }
-  const kind = d.dataType === 'Raster' ? 'Image' : d.dataType || 'Features'
+  const open = () => navigate(datasetPath(d.fqn))
+  const raster = d.dataType === 'Raster'
   return (
-    <article className={`drow ${className}`.trim()} role="link" tabIndex={0} onClick={() => open()}
-             onKeyDown={(e) => e.key === 'Enter' && open()}
-             style={{ ['--th' as any]: th.color, animationDelay: `${Math.min(index, 12) * 35}ms` }}>
+    <article className={`drow ${className}`.trim()} role="link" tabIndex={0} onClick={open}
+             onKeyDown={(e) => e.key === 'Enter' && open()} style={{ animationDelay: `${Math.min(index, 12) * 35}ms` }}>
       <div className="drow-photo" aria-hidden="true"
            style={{ backgroundImage: `url("${th.image}"), linear-gradient(135deg, ${th.color}, #0B3C5D)` }}>
-        <span className="drow-kind"><Icon name={d.dataType === 'Raster' ? 'image' : 'vector'} size={13} /> {kind}</span>
+        <span className="drow-theme" style={{ background: th.color }}>{th.label}</span>
+        {d.restricted && <span className="drow-lock"><Icon name="lock" size={12} /></span>}
+        <span className="drow-kind">{raster ? 'Image' : 'Vector'}</span>
       </div>
       <div className="drow-body">
-        <div className="drow-top">
-          <span className="drow-theme"><i />{th.label}</span>
-          {d.restricted && <span className="drow-lock"><Icon name="lock" size={12} /> Restricted</span>}
-          <span className="drow-date"><Icon name="calendar" size={13} /> {fmtDate(d.updatedAt)}</span>
-        </div>
         <h3 title={d.title}>{String(d.title || '').replace(/_/g, ' ')}</h3>
         <p>{teaser(d.summary || d.description, 34) || 'No description yet.'}</p>
-        <div className="drow-facts">
-          <span><Icon name="columns" size={13} /> {d.columns} column{d.columns === 1 ? '' : 's'}</span>
-          {d.source && <span><Icon name="layers" size={13} /> {d.source}</span>}
-          {(d.tags || []).slice(0, 2).map((t: string) => <span key={t} className="drow-tag">{t.split('.').pop()}</span>)}
-        </div>
-      </div>
-      <div className="drow-side">
-        <div className="drow-stats">
-          <span title="Views"><b>{fmtNumber(d.views)}</b><small><Icon name="eye" size={12} /> views</small></span>
-          <span title="Downloads"><b>{fmtNumber(d.downloads)}</b><small><Icon name="download" size={12} /> downloads</small></span>
-        </div>
-        <div className="drow-actions">
-          <button type="button" className="drow-btn" disabled={!d.hasMap} onClick={stop(() => onMap?.(d))}
+        <div className="drow-foot">
+          <span title="Date"><Icon name="calendar" size={14} /> {fmtDate(d.updatedAt)}</span>
+          <span title="Views"><Icon name="eye" size={14} /> {fmtNumber(d.views)}</span>
+          <span title="Downloads"><Icon name="download" size={14} /> {fmtNumber(d.downloads)}</span>
+          <span title="Columns"><Icon name="columns" size={14} /> {d.columns}</span>
+          <button type="button" className="drow-map" disabled={!d.hasMap}
+                  onClick={(e) => { e.stopPropagation(); onMap?.(d) }}
                   title={d.hasMap ? 'View on a map' : 'No map preview for this dataset yet'}><Icon name="pin" size={15} /> Map</button>
-          <button type="button" className="drow-btn primary" onClick={stop(() => open())}>Details <Icon name="arrow" size={15} /></button>
         </div>
       </div>
     </article>
