@@ -20,12 +20,15 @@ html[data-theme="dark"] .lux-display { color: #fff; }
 .lux-hero-word { position: absolute; left: 50%; top: 50%; z-index: -1; translate: -50% -58%; white-space: nowrap; pointer-events: none;
   font-family: var(--font-read); font-weight: 700; font-size: clamp(7rem, 23vw, 22rem); letter-spacing: .04em; line-height: 1;
   color: transparent; -webkit-text-stroke: 1.5px rgba(255, 255, 255, .13); }
-.lux-hero-inner { padding: 110px 0 120px; }
+.lux-hero-inner { padding: 120px 0 130px; }
+.lux-hero-inner > * { max-width: 760px; }
+/* a short line under the title: the only ornament in the hero */
+.lux-rule { display: block; width: 72px; height: 3px; margin: 0 0 24px; background: #8FD8F6; border-radius: 2px; }
 .lux-kicker { font-family: var(--font) !important; font-size: .82rem !important; font-weight: 700; letter-spacing: .34em;
   text-transform: uppercase; color: #8FD8F6; margin: 0 0 18px !important; }
-.lux-hero h1 { color: #fff; font-family: var(--font-read); font-weight: 650; font-size: clamp(2.1rem, 4.4vw, 3.6rem);
-  line-height: 1.05; letter-spacing: -.02em; margin: 0 0 22px; font-variation-settings: "opsz" 60; }
-.site-main .lux-lead { max-width: 640px; font-size: clamp(1rem, 1.4vw, 1.15rem); line-height: 1.6; color: rgba(255, 255, 255, .92); margin: 0 0 18px; }
+.lux-hero h1 { color: #fff; font-family: var(--font-read); font-weight: 600; font-size: clamp(2.1rem, 4.4vw, 3.6rem);
+  line-height: 1.05; letter-spacing: -.02em; margin: 0 0 18px; font-variation-settings: "opsz" 60; }
+.site-main .lux-lead { max-width: 620px; font-size: clamp(1rem, 1.4vw, 1.15rem); line-height: 1.65; color: rgba(255, 255, 255, .9); margin: 0 0 34px; }
 .site-main .lux-note { display: flex; gap: 10px; align-items: flex-start; max-width: 640px; margin: 0 0 30px; padding: 12px 16px;
   border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .08); border-radius: 8px; backdrop-filter: blur(4px);
   font-family: var(--font); font-size: .95rem; line-height: 1.55; color: rgba(255, 255, 255, .9); }
@@ -63,9 +66,11 @@ html[data-theme="dark"] .lux-fig b { color: #fff; }
 .lux-fig small { display: block; color: var(--ink-2); font-size: .8rem; }
 
 /* about + how it works */
-.lux-intro { display: grid; grid-template-columns: 1fr 1.1fr; gap: clamp(26px, 5vw, 70px); padding: clamp(48px, 6vw, 80px) 0 24px; align-items: start; }
+/* photo on the left, as tall as the text on the right */
+.lux-intro { display: grid; grid-template-columns: 1fr 1.05fr; gap: clamp(26px, 5vw, 64px); padding: clamp(48px, 6vw, 80px) 0 24px; align-items: stretch; }
 .site-main .lux-intro-body p { color: var(--ink-2); font-size: 1rem; }
-.lux-intro-photo { margin-top: 18px; aspect-ratio: 16 / 9; border-radius: 12px; background-size: cover; background-position: center; }
+.lux-intro-body { align-self: center; }
+.lux-intro-photo { min-height: 340px; border-radius: 12px; background-size: cover; background-position: center; }
 .lux-steps { padding: 24px 0 clamp(40px, 6vw, 70px); }
 .lux-steps-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
 /* blue cards over a faint satellite photo, like the About page */
@@ -121,6 +126,7 @@ html[data-theme="dark"] .lux-fig b { color: #fff; }
   .lux-fig:nth-child(3) { border-left: 0; }
   .lux-fig { border-top: 1px solid var(--line); }
   .lux-intro, .lux-request-grid, .lux-cta { grid-template-columns: 1fr; }
+  .lux-intro-photo { min-height: 240px; }
   .lux-sector-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lux-steps-grid { grid-template-columns: 1fr; }
 }
@@ -152,8 +158,5 @@ html[data-theme="dark"] .lux-fig b { color: #fff; }
 .cat-banner-link { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
   color: var(--rsa-blue-dark); font: inherit; font-weight: 700; font-size: .92rem; }
 .cat-banner-link:hover { text-decoration: underline; }
-@media (max-width: 700px) {
-  .cat-banner { min-height: 150px;
-    background: linear-gradient(180deg, rgba(234, 245, 251, .96) 0%, rgba(234, 245, 251, .88) 65%, rgba(234, 245, 251, .6) 100%),
-                var(--banner) center / cover no-repeat; }
-}
+/* phones: no banner, the datasets come first */
+@media (max-width: 700px) { .cat-banner { display: none; } }

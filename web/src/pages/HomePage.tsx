@@ -39,17 +39,12 @@ export default function HomePage() {
       {/* ---------- hero ---------- */}
       <section className="lux-hero">
         <div className="lux-hero-bg" data-parallax="0.35" style={{ backgroundImage: `url("${HERO_IMAGE}")` }} aria-hidden="true" />
-        <div className="lux-hero-word" data-parallax="0.12" aria-hidden="true">RWANDA</div>
         <div className="container lux-hero-inner">
-          <p className="lux-kicker lux-rise" style={{ animationDelay: '.05s' }}>Rwanda Space Agency</p>
-          <h1 className="lux-rise" style={{ animationDelay: '.15s' }}>Geospatial Data Portal</h1>
+          <h1 className="lux-rise" style={{ animationDelay: '.1s' }}>Geospatial Data Portal</h1>
+          <span className="lux-rule lux-rise" style={{ animationDelay: '.22s' }} aria-hidden="true" />
           <p className="lux-lead lux-rise" style={{ animationDelay: '.3s' }}>
             Rwanda's national platform for sharing geospatial data: datasets from many sectors and institutions
             in one searchable place, to support informed decision-making.</p>
-          <p className="lux-note lux-rise" style={{ animationDelay: '.4s' }}>
-            <Icon name="filelock" size={18} />
-            <span>The portal publishes the datasets that are open to everyone. Datasets that are not yet published
-              can be <b>requested</b> from the Rwanda Space Agency, right here on the portal.</span></p>
           <div className="lux-actions lux-rise" style={{ animationDelay: '.6s' }}>
             <Link to="/datasets" className="btn btn-primary btn-lg"><Icon name="compass" size={18} /> Explore datasets</Link>
             <a href="#about-portal" className="btn btn-ghost btn-lg"><Icon name="info" size={18} /> About the portal</a>
@@ -81,13 +76,11 @@ export default function HomePage() {
 
       {/* ---------- what the portal is ---------- */}
       <section className="container lux-intro" id="about-portal">
-        <div className="lux-intro-text" data-reveal>
+        <div className="lux-intro-photo" data-reveal="zoom" style={{ backgroundImage: `url("${SLIDES}/imagery.jpg")` }}
+             role="img" aria-label="Earth observation satellite above Rwanda's hills" />
+        <div className="lux-intro-body" data-reveal style={{ transitionDelay: '120ms' }}>
           <p className="lux-eyebrow">About the portal</p>
           <h2 className="lux-display">One place for Rwanda's geospatial data</h2>
-          <div className="lux-intro-photo" style={{ backgroundImage: `url("${SLIDES}/imagery.jpg")` }} role="img"
-               aria-label="Satellite over Rwanda" />
-        </div>
-        <div className="lux-intro-body" data-reveal style={{ transitionDelay: '120ms' }}>
           <p>The Geospatial Data Portal brings together maps and spatial datasets produced by the Rwanda Space
             Agency and partner institutions: infrastructure, land, water, environment, agriculture, population,
             disasters and more. Every dataset comes with a description, its source, coverage and attributes,

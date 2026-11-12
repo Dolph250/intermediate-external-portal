@@ -449,7 +449,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
                   </span>
                 )}
                 <span className="askd-badge" title={t.engine === 'files' ? 'Answered from the exported layers' : 'Answered from PostGIS'}>
-                  {t.provider}{t.secs != null ? ` · ${t.secs}s` : ''}</span>
+                  {t.provider}{t.secs != null ? <span title={t.steps ? Object.entries(t.steps).map(([k, v]) => `${k}: ${v}s`).join(' · ') : undefined}>{` · ${t.secs}s`}</span> : ''}</span>
               </div>
             </div>
           ))}
