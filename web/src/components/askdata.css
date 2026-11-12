@@ -10,12 +10,12 @@
 
 .askd-fab { position: fixed; right: 24px; bottom: 24px; z-index: 1200; width: 60px; height: 60px; border-radius: 50%;
   border: 0; cursor: pointer; color: #fff; display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, var(--askd-brand), var(--askd-brand-2)); box-shadow: 0 12px 28px -10px rgba(0, 80, 120, .6);
+  background: var(--askd-brand-2); box-shadow: 0 6px 16px rgba(0, 60, 100, .25);
   transition: transform .15s; }
 .askd-fab:hover { transform: translateY(-2px) scale(1.03); }
 .askd-pill { position: fixed; right: 24px; bottom: 24px; z-index: 1200; display: flex; align-items: center; gap: 8px;
   padding: 11px 16px; border-radius: 999px; border: 0; cursor: pointer; color: #fff; font: inherit; font-weight: 600;
-  background: linear-gradient(135deg, var(--askd-brand), var(--askd-brand-2)); box-shadow: 0 12px 28px -12px rgba(0, 80, 120, .6); }
+  background: var(--askd-brand-2); box-shadow: 0 6px 16px rgba(0, 60, 100, .25); }
 .askd-pill em { font-style: normal; background: #fff; color: var(--askd-brand-2); border-radius: 999px; padding: 0 7px; font-size: 12px; }
 .askd-dot { width: 8px; height: 8px; border-radius: 50%; background: #FFD34D; animation: askd-pulse 1s infinite; }
 

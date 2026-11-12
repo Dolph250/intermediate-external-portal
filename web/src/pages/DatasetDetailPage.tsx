@@ -122,7 +122,7 @@ export default function DatasetDetailPage() {
 
       <article className="detail-card">
         <div className="detail-head">
-          <span className="detail-thumb" role="img" aria-label={`${th.label} theme`}
+          <span className="detail-thumb" role="img" aria-label={`${th.label} sector`}
             style={{ backgroundImage: `url("${th.image}"), linear-gradient(135deg, ${th.color}, #0B3C5D)`, borderColor: th.color }} />
           <div>
             <h1>{d.title}</h1>

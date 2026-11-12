@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import BrandMark from './BrandMark'
-import ThemeMenu from './ThemeMenu'
 import AccountMenu from './AccountMenu'
 import Icon from './Icon'
 import RequestDataButton from './RequestData'
@@ -37,11 +36,11 @@ export default function Header({ themeCounts }: { themeCounts?: any; children?: 
                 aria-label="Menu" aria-expanded={menu}><Icon name="menu" size={22} /></button>
 
         <nav className={`header-nav ${menu ? 'open' : ''}`}>
-          <NavLink to="/" end className="nav-link">Home</NavLink>
-          <ThemeMenu counts={themeCounts} />
+          <NavLink to="/" end className="nav-link"><Icon name="home" size={17} /> Home</NavLink>
+          <NavLink to="/datasets" className="nav-link"><Icon name="layers" size={17} /> Datasets</NavLink>
           {/* Same form as the home page button; signed out: sign in first, then it opens */}
-          <RequestDataButton className="nav-link nav-btn" openKey="nav">Request data</RequestDataButton>
-          <NavLink to="/about" className="nav-link">About</NavLink>
+          <RequestDataButton className="nav-link nav-btn" openKey="nav"><Icon name="send" size={17} /> Request data</RequestDataButton>
+          <NavLink to="/about" className="nav-link"><Icon name="info" size={17} /> About</NavLink>
           <button type="button" className="icon-btn" onClick={toggle}
                   title={dark ? 'Light mode' : 'Dark mode'} aria-label={dark ? 'Light mode' : 'Dark mode'}>
             <Icon name={dark ? 'sun' : 'moon'} size={18} />

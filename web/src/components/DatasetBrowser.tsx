@@ -77,9 +77,9 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
           </label>
         </div>
         <div className="filter-box">
-          <h3>Theme</h3>
+          <h3>Sectors</h3>
           <button className={!theme ? 'active' : ''} onClick={() => set('theme', '')} style={{ ['--tc' as any]: '#0079A8' }}>
-            <span className="theme-ic"><Icon name="layers" size={15} /></span>All themes <em>{datasets.length}</em></button>
+            <span className="theme-ic"><Icon name="layers" size={15} /></span>All sectors <em>{datasets.length}</em></button>
           {/* Only themes with at least one published dataset (and the one picked, if any) */}
           {[...Object.keys(THEMES), ...Object.keys(themeCounts).filter(k => !THEMES[k]).sort()]
             .filter(k => themeCounts[k] || theme === k).map(k => {
@@ -116,7 +116,7 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
         </div>
         {error && <p className="alert error">{error}</p>}
         {loading ? <SkelCards n={pageSize || 9} /> : shown.length === 0
-          ? <p className="empty">No dataset matches. Try another keyword or theme.</p>
+          ? <p className="empty">No dataset matches. Try another keyword or sector.</p>
           : (
             <>
               {view === 'list' ? (

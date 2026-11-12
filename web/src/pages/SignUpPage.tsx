@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AuthLayout from './AuthLayout'
 import PasswordInput from '../components/PasswordInput'
+import Icon from '../components/Icon'
 import { useAuth } from '../context/AuthContext'
 
 export const passwordIsValid = (p) =>
@@ -49,9 +50,9 @@ export default function SignUpPage() {
         <p className="hint">8–64 characters with uppercase, lowercase, a number and a special character.</p>
         <label>Confirm password *<PasswordInput autoComplete="new-password" value={f.confirm} onChange={upd('confirm')} /></label>
         <label className="check-line"><input type="checkbox" checked={f.terms} onChange={upd('terms')} />
-          I agree to the <Link to="/about#terms">terms of use</Link> and to RSA storing my contact details to process data requests.</label>
+          <span>I agree to the <Link to="/about#terms">terms of use</Link> and to RSA storing my contact details to process data requests.</span></label>
         {err && <p className="alert error">{err}</p>}
-        <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
+        <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Creating account…' : <><Icon name="useradd" size={17} /> Create account</>}</button>
       </form>
       <p className="auth-switch">Already have an account? <Link to={next ? `/signin?next=${encodeURIComponent(next)}` : '/signin'}>Sign in</Link></p>
     </AuthLayout>

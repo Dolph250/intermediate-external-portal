@@ -985,6 +985,7 @@ def _shape(t):
         "tier": next((x.split(".", 1)[1] for x in tags if x.startswith("Tier.")), None),
         "owners": [o.get("displayName") or o.get("name") for o in t.get("owners") or []],
         "source": source_label(service),
+        "provider": _provider(t.get("extension")),
         "columns": len(t.get("columns") or []) - len(access.hidden_columns(t)),
         "updatedAt": t.get("updatedAt"),
         "restricted": any(x.startswith("Tier.Tier1") or x.endswith(".Sensitive") for x in tags),

@@ -72,7 +72,7 @@
 
 /* ===== chat ===== */
 .chat-fab { position: fixed; right: 26px; bottom: 26px; z-index: 80; width: 62px; height: 62px; border-radius: 50%; border: 0; color: #fff; cursor: pointer;
-  background: linear-gradient(135deg, var(--rsa-blue), var(--rsa-blue-dark)); box-shadow: 0 10px 26px rgba(0, 121, 168, .45); display: flex; align-items: center; justify-content: center; }
+  background: var(--rsa-blue-dark); box-shadow: 0 6px 16px rgba(0, 60, 100, .25); display: flex; align-items: center; justify-content: center; }
 .chat { position: fixed; right: 26px; bottom: 102px; z-index: 80; width: min(420px, calc(100vw - 24px)); height: min(600px, calc(100vh - 140px));
   background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-lg); border: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
 .chat header { background: linear-gradient(135deg, var(--rsa-blue-dark), var(--rsa-blue)); color: #fff; padding: 16px 18px; display: flex; justify-content: space-between; gap: 10px; }
