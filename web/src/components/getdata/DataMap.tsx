@@ -22,7 +22,7 @@ const loadGis = () => import('./gis')
 // Basemaps the visitor can choose from. They always load, even when the dataset layer cannot,
 // so the visitor can still explore Rwanda on satellite imagery or OpenStreetMap.
 // Esri tiles: confirm the terms of use with RSA's ArcGIS Online organisation before launch.
-// OpenStreetMap tiles: fine for light use, see https://operations.osmfoundation.org/policies/tiles/
+// Esri basemaps only (imagery and streets)
 const BASEMAPS = {
   imagery: {
     label: 'Esri World Imagery',
@@ -30,9 +30,9 @@ const BASEMAPS = {
     options: { maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community' },
   },
   osm: {
-    label: 'OpenStreetMap',
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    options: { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' },
+    label: 'Esri Streets',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    options: { maxZoom: 19, attribution: 'Esri, HERE, Garmin, USGS, NGA, EPA, USDA, NPS' },
   },
 }
 const LABELS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'

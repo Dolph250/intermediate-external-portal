@@ -40,11 +40,19 @@ export default function HomePage() {
       <section className="lux-hero">
         <div className="lux-hero-bg" data-parallax="0.35" style={{ backgroundImage: `url("${HERO_IMAGE}")` }} aria-hidden="true" />
         <div className="container lux-hero-inner">
-          <h1 className="lux-rise" style={{ animationDelay: '.1s' }}>Geospatial Data Portal</h1>
+          <h1 className="lux-rise" style={{ animationDelay: '.1s' }}>
+            <span className="lux-h1-main">Geospatial</span>
+            <span className="lux-h1-sub">Data Portal</span>
+          </h1>
           <span className="lux-rule lux-rise" style={{ animationDelay: '.22s' }} aria-hidden="true" />
-          <p className="lux-lead lux-rise" style={{ animationDelay: '.3s' }}>
-            Rwanda's national platform for sharing geospatial data: datasets from many sectors and institutions
-            in one searchable place, to support informed decision-making.</p>
+          <p className="lux-tagline lux-rise" style={{ animationDelay: '.3s' }}>Your gateway to Rwanda's geospatial data</p>
+          <p className="lux-lead lux-rise" style={{ animationDelay: '.38s' }}>
+            The portal provides researchers, developers, planners, policymakers and businesses with access to
+            high-quality geospatial datasets for Rwanda. It brings fragmented geospatial datasets together in one
+            searchable platform.</p>
+          <p className="lux-lead lux-lead-2 lux-rise" style={{ animationDelay: '.46s' }}>
+            Whether you are an urban planner, an environmental researcher, a policymaker or a business developer,
+            the platform gives you the geospatial information that supports informed decision-making.</p>
           <div className="lux-actions lux-rise" style={{ animationDelay: '.6s' }}>
             <Link to="/datasets" className="btn btn-primary btn-lg"><Icon name="compass" size={18} /> Explore datasets</Link>
             <a href="#about-portal" className="btn btn-ghost btn-lg"><Icon name="info" size={18} /> About the portal</a>
