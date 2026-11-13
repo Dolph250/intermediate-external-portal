@@ -154,20 +154,17 @@ html[data-theme="dark"] .lux-fig b { color: #fff; }
   [data-reveal] { opacity: 1; transform: none; transition: none; }
 }
 
-/* catalogue banner: low, light sky blue; the photo is faded and tinted blue behind the text */
+/* catalogue banner: the About page treatment, lower: the teleport photo behind an RSA-blue gradient */
 .cat-page { padding-top: 18px; }
-.cat-banner { position: relative; isolation: isolate; overflow: hidden; border-radius: 12px; margin-bottom: 16px; min-height: 118px;
-  display: flex; align-items: center; background: #E4F3FB; border: 1px solid #CDE8F6; }
-.cat-banner::before { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--banner) right 42% / cover no-repeat;
-  opacity: .5; filter: grayscale(.9) brightness(1.1) contrast(.9); }
-.cat-banner::after { content: ""; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(90deg, #E4F3FB 0%, #E4F3FB 32%, rgba(214, 238, 250, .82) 52%, rgba(0, 157, 215, .22) 100%); }
-.cat-banner-text { position: relative; padding: 16px clamp(18px, 3vw, 34px); max-width: 640px; }
-.cat-banner h1 { margin: 0 0 4px; font-family: var(--font-read); font-weight: 650; font-size: clamp(1.3rem, 2.1vw, 1.75rem); color: var(--rsa-deep); }
-.site-main .cat-banner p { margin: 0 0 6px; color: #2E4558; font-size: .95rem; line-height: 1.5; }
+.cat-banner { position: relative; overflow: hidden; border-radius: 12px; margin-bottom: 16px; min-height: 126px; display: flex; align-items: center;
+  color: #fff; background: linear-gradient(100deg, rgba(7, 47, 77, .9) 0%, rgba(0, 121, 168, .76) 46%, rgba(0, 157, 215, .28) 100%),
+  var(--banner) center 40% / cover no-repeat, var(--rsa-deep); }
+.cat-banner-text { position: relative; padding: 18px clamp(18px, 3vw, 34px); max-width: 660px; }
+.cat-banner h1 { margin: 0 0 4px; font-family: var(--font-read); font-weight: 650; font-size: clamp(1.3rem, 2.1vw, 1.75rem); color: #fff; }
+.site-main .cat-banner p { margin: 0 0 6px; color: rgba(255, 255, 255, .9); font-size: .95rem; line-height: 1.5; }
 .cat-banner-link { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer;
-  color: var(--rsa-blue-dark); font: inherit; font-weight: 700; font-size: .88rem; }
-.cat-banner-link:hover { text-decoration: underline; }
+  color: #CFEFFC; font: inherit; font-weight: 700; font-size: .88rem; }
+.cat-banner-link:hover { color: #fff; text-decoration: underline; }
 /* phones: no banner, the datasets come first */
 @media (max-width: 700px) { .cat-banner { display: none; } }
 

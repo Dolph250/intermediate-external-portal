@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
+import BrandMark from './BrandMark'
 import { TermsModal } from './TermsOfUse'
 
 export default function Footer() {
@@ -16,11 +17,8 @@ export default function Footer() {
       </svg>
       <div className="container footer-grid">
         <div className="footer-about">
-          <div className="footer-brand">
-            <span className="footer-logo"><img src={`${import.meta.env.BASE_URL}rsa-logo-dark.png?v=3`} alt="RSA"
-              onError={(e) => { e.currentTarget.style.display = 'none' }} /></span>
-            <div><b>Rwanda Space Agency</b><span>Geospatial Data Portal</span></div>
-          </div>
+          {/* the same mark as the sign-in panel: logo without background, Geospatial / DATA PORTAL */}
+          <div className="footer-brand"><BrandMark light /></div>
           <p>Empowering Rwanda through innovative space technology, geospatial data and satellite
              solutions for sustainable development and national progress.</p>
           <div className="socials">

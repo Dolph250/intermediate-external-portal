@@ -152,10 +152,10 @@ export default function HomePage() {
         <div className="container lux-request-grid">
           <div data-reveal>
             <p className="lux-eyebrow light">Not published yet?</p>
-            <h2 className="lux-display light">Request unpublished and restricted datasets</h2>
-            <p>Many datasets held by the Rwanda Space Agency and partner institutions are not on the public
-              portal: they are internal, restricted or still being prepared. Tell us what you need and why;
-              the data owner reviews your request and you are informed by email.</p>
+            <h2 className="lux-display light">Request unpublished datasets</h2>
+            <p>Not every dataset held by the Rwanda Space Agency and partner institutions is published on the
+              portal yet. Tell us what you need and why; the data owner reviews your request and you are
+              informed by email.</p>
             <RequestDataButton className="btn btn-light btn-lg" openKey="home"><Icon name="send" size={18} /> Request a dataset</RequestDataButton>
           </div>
           <ol className="lux-request-steps" data-reveal style={{ transitionDelay: '150ms' }}>
