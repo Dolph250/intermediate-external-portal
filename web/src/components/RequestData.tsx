@@ -102,13 +102,11 @@ function RequestDataModal({ preselect, asked = '', onClose }: { preselect?: any;
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="rq-title">
         <header className="modal-head">
-          <span className="modal-icon"><Icon name="download" size={20} /></span>
-          <div>
-            <h2 id="rq-title">Request data</h2>
-            <p className="muted">The Rwanda Space Agency reviews every request. You get an email when it is approved; then sign in to download the data or get your API token (valid 30 days).</p>
-          </div>
+          <span className="modal-icon"><Icon name="send" size={17} /></span>
+          <h2 id="rq-title">Request data</h2>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </header>
+        <p className="modal-sub muted">The Rwanda Space Agency reviews every request. You get an email when it is approved; then sign in to download the data or get your API token (valid 30 days).</p>
 
         {done ? (
           <div className="modal-body rq-done">

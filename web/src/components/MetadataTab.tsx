@@ -71,13 +71,11 @@ function Modal({ icon, title, sub, onClose, children, wide }: {
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className={`modal meta-modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <header className="modal-head">
-          <span className="modal-icon"><Icon name={icon} size={20} /></span>
-          <div style={{ minWidth: 0 }}>
-            <h2>{title}</h2>
-            {sub && <p className="muted">{sub}</p>}
-          </div>
+          <span className="modal-icon"><Icon name={icon} size={17} /></span>
+          <h2 title={title}>{title}</h2>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
         </header>
+        {sub && <p className="modal-sub muted">{sub}</p>}
         {children}
       </div>
     </div>,

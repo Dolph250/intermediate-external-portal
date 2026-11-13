@@ -264,3 +264,28 @@ table.pop td:first-child { color: #55636F; font-weight: 600; }
 .pmap-scrim.from-chat .pmap { animation: pmap-rise .45s cubic-bezier(.2, .8, .2, 1); }
 @keyframes pmap-rise { from { opacity: 0; transform: translateY(24px) scale(.96); } }
 @media (prefers-reduced-motion: reduce) { .pmap-scrim.from-chat .pmap { animation: none; } }
+
+/* ===== modal headers: one compact RSA-blue bar, like the terms pop-up ===== */
+.modal-head, .pmap-head { display: flex; align-items: center; gap: 10px; padding: 9px 12px 9px 18px; min-height: 48px;
+  background: var(--rsa-blue-dark); color: #fff; border-bottom: 0; }
+.modal-head h2, .pmap-title { flex: 1; min-width: 0; margin: 0; font-size: 1.02rem; font-weight: 700; color: #fff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal !important; }
+.pmap-title { display: flex; align-items: center; gap: 8px; }
+.pmap-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pmap-title svg { flex: none; color: #8FD8F6; }
+.modal-head .modal-icon { width: auto; height: auto; background: none; color: #8FD8F6; border-radius: 0; flex: none; display: inline-flex; }
+.modal-close, .pmap-x { flex: none; margin-left: 0; width: 30px; height: 30px; border-radius: 6px; border: 0; background: rgba(255, 255, 255, .16);
+  color: #fff; display: grid; place-items: center; cursor: pointer; }
+.modal-close:hover, .pmap-x:hover { background: rgba(255, 255, 255, .28); color: #fff; }
+.site-main .modal-sub, .modal-sub { margin: 0; padding: 14px 26px 0; font-size: .92rem; }
+.pmap-actions { gap: 8px; }
+.pmap-basemaps { border: 1px solid rgba(255, 255, 255, .35); border-radius: 6px; }
+.pmap-basemaps button { background: transparent; color: rgba(255, 255, 255, .9); border-right: 1px solid rgba(255, 255, 255, .25); padding: 5px 11px; }
+.pmap-basemaps button:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+.pmap-basemaps button[aria-pressed="true"] { background: #fff; color: var(--rsa-blue-dark); }
+@media (max-width: 760px) {
+  .pmap-head { flex-wrap: wrap; }
+  .pmap-title { flex-basis: calc(100% - 40px); }
+  .pmap-actions { order: 3; width: 100%; }
+  .modal-sub { padding: 12px 18px 0; }
+}
