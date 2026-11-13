@@ -8,10 +8,10 @@
   --radius: 12px; --radius-lg: 16px; --radius-pill: 999px; --radius-btn: 6px;
   /* light shadows (Airbnb-like): a hairline at rest, a soft lift on hover */
   --shadow: 0 1px 2px rgba(15, 30, 46, .06); --shadow-lg: 0 6px 16px rgba(15, 30, 46, .10);
-  --font: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-head: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font: "Source Serif 4 Variable", "Source Serif 4", Georgia, Cambria, serif;
+  --font-head: var(--font);
   /* reading text: a Georgia-like serif (Source Serif 4 from Google Fonts; Georgia when it cannot load) */
-  --font-read: "Source Serif 4 Variable", "Source Serif 4", Georgia, Cambria, "Times New Roman", serif;
+  --font-read: var(--font);
   color-scheme: light;
 }
 html[data-theme="dark"] {
@@ -23,21 +23,21 @@ html[data-theme="dark"] {
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
-body { font-family: var(--font); background: var(--bg); color: var(--ink); line-height: 1.55; font-size: 15.5px;
+body { font-family: var(--font); font-optical-sizing: auto; background: var(--bg); color: var(--ink); line-height: 1.55; font-size: 15.5px;
   -webkit-font-smoothing: antialiased; transition: background .2s, color .2s; }
 img { max-width: 100%; display: block; }
 /* reading text: serif (Source Serif 4, bundled; Georgia as fallback), comfortable size and spacing,
    even line breaks, long words and links wrap. UI text (forms, tables, buttons, cards) stays sans-serif. */
 .site-main p, .site-main li, .site-main dd, .site-main blockquote {
-  font-family: var(--font-read); font-size: 1.06rem; line-height: 1.72; font-optical-sizing: auto;
+  font-size: 1.06rem; line-height: 1.72; font-optical-sizing: auto;
   text-wrap: pretty; overflow-wrap: break-word; }
 .site-main :is(form, table, nav, .filters, .btn, .pill-card, .stat, .detail-stats, .share-row, .cite-bar, .dcard-meta) :is(p, li, dd) {
-  font-family: var(--font); font-size: inherit; line-height: 1.55; }
+  font-size: inherit; line-height: 1.55; }
 a { color: var(--rsa-blue); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1, h2, h3, h4 { font-family: var(--font-head); line-height: 1.2; margin: 0 0 .5em; color: var(--ink); }
-h1 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); font-weight: 800; }
-h2 { font-size: 1.45rem; font-weight: 750; }
+h1 { font-size: clamp(1.7rem, 3.2vw, 2.4rem); font-weight: 700; }
+h2 { font-size: 1.45rem; font-weight: 650; }
 h3 { font-size: 1.1rem; font-weight: 700; }
 p { margin: 0 0 1em; }
 code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .88em; background: var(--surface-2); padding: 1px 6px; border-radius: 5px; word-break: break-all; }

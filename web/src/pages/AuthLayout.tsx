@@ -23,7 +23,7 @@ export default function AuthLayout({ title, subtitle, children }: { title?: any;
         </div>
       </aside>
       <section className="auth-main">
-        <Link to="/" className="btn btn-outline auth-back"><Icon name="back" size={16} /> Back to website</Link>
+        <Link to="/" className="btn btn-outline auth-back"><Icon name="back" size={16} /> Back</Link>
         <div className="auth-card">
           <div className="auth-card-brand"><BrandMark /></div>
           <h1>{title}</h1>
