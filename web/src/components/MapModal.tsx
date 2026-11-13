@@ -18,7 +18,7 @@ const BASEMAPS = {
     // Esri imagery carries no place names, so labels go on top of it
     labels: esriTiles('Reference/World_Boundaries_and_Places') },
   Topographic: { url: esriTiles('World_Topo_Map'), attribution: '© Esri, HERE, Garmin, FAO, NOAA, USGS', maxZoom: 19 },
-  Streets: { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap contributors', maxZoom: 19 },
+  Streets: { url: esriTiles('World_Street_Map'), attribution: '© Esri, HERE, Garmin, USGS, NGA', maxZoom: 19 },
   Grey: { url: esriTiles('Canvas/World_Light_Gray_Base'), attribution: '© Esri, HERE, Garmin', maxZoom: 16,
     labels: esriTiles('Canvas/World_Light_Gray_Reference') },
 } as const

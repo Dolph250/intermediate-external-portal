@@ -75,8 +75,8 @@ html[data-theme="dark"] .brand-words small { color: var(--rsa-light); }
 .footer-about p { color: rgba(255, 255, 255, .9); }
 .site-footer h4 { color: #fff; font-size: 1.15rem; padding-bottom: 10px; position: relative; margin-bottom: 18px; }
 .site-footer h4::after { content: ""; position: absolute; left: 0; bottom: 0; width: 48px; height: 3px; border-radius: 3px; }
-.u-yellow::after { background: var(--rsa-yellow); } .u-green::after { background: var(--rsa-green); }
-.u-orange::after { background: var(--rsa-orange); } .u-blue::after { background: var(--rsa-light); }
+/* one colour for every footer heading line (RSA light blue) */
+.u-yellow::after, .u-green::after, .u-orange::after, .u-blue::after { background: var(--rsa-light); }
 .site-footer ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .site-footer ul a { color: rgba(255, 255, 255, .92); }
 .site-footer ul a::before { content: "›"; margin-right: 10px; opacity: .7; }

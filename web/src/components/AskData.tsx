@@ -155,8 +155,8 @@ function MiniMap({ geojson, big }: { geojson?: any; big?: any; children?: any })
   useEffect(() => {
     if (!geojson?.features?.length || !box.current) return
     const map = L.map(box.current, { zoomControl: true, attributionControl: true, preferCanvas: true })
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-      { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map)
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19, attribution: '&copy; Esri' }).addTo(map)
     const layer = L.geoJSON(cleanGeojson(geojson) as any, {
       style: { color: '#009DD7', weight: 2.5, fillOpacity: .25 },
       pointToLayer: (_, ll) => L.circleMarker(ll, { radius: 5, color: '#fff', weight: 1.5, fillColor: '#009DD7', fillOpacity: .9 }),

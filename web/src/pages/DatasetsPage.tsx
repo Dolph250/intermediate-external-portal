@@ -17,7 +17,7 @@ export default function DatasetsPage() {
             <Icon name="send" size={15} /> Not published yet? Request a dataset</RequestDataButton>
         </div>
       </section>
-      <DatasetBrowser />
+      <DatasetBrowser pageSize={9} />
     </div>
   )
 }
