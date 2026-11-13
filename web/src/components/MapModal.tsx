@@ -213,14 +213,8 @@ export default function MapModal({ dataset, onClose }: { dataset?: any; onClose?
     <div className={`pmap-scrim${dataset.fromChat ? " from-chat" : ""}`} onClick={onClose}>
       <div className="pmap" role="dialog" aria-modal="true" aria-label={`Map of ${dataset.title}`} onClick={(e) => e.stopPropagation()}>
         <div className="pmap-head">
-          <div className="pmap-title">
-            <b>{dataset.title}</b>
-            {dataset.name && dataset.name !== dataset.title && <code>{dataset.name}</code>}
-            <span className="pmap-meta">
-              <i style={{ background: dataset.color || th.color }} />{dataset.fromChat ? 'From the GeoHub AI Assistant' : th.label}
-              {dataset.owners?.length > 0 && <> · Owner: <b>{dataset.owners.join(', ')}</b></>}
-            </span>
-          </div>
+          {/* one line: the dataset's title (cut with … when long), the basemaps and close on the same line */}
+          <h2 className="pmap-title" title={dataset.title}><Icon name="pin" size={17} /><span>{dataset.title}</span></h2>
           <div className="pmap-actions">
             <div className="pmap-basemaps" role="group" aria-label="Basemap">
               {(Object.keys(BASEMAPS) as Base[]).map(b => (
