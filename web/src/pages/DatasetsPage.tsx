@@ -2,9 +2,9 @@ import DatasetBrowser from '../components/DatasetBrowser'
 import RequestDataButton from '../components/RequestData'
 import Icon from '../components/Icon'
 
-const BANNER = `${import.meta.env.BASE_URL}slides/catalogue-banner.jpg`
+const BANNER = `${import.meta.env.BASE_URL}slides/hero.jpg`
 
-// The catalogue: a banner (tea hills under a morning sky), then every published dataset with
+// The catalogue: a banner (the RSA teleport photo, as on the About page), then every published dataset with
 // search, sector filter, sorting and grid / list views.
 export default function DatasetsPage() {
   return (
