@@ -628,9 +628,9 @@ def _theme(tags):
 
 
 # "View More Metadata" shows ONLY the table-level custom properties in
-# dataset_package.PUBLIC_TABLE_FIELDS (27 fields: Spatial extent, Created, Credits, Kind, ...), under
+# dataset_package.PUBLIC_TABLE_FIELDS (Spatial extent, Published, Credits, Kind, ...), under
 # their display names. Column-level metadata is on each column's "Details".
-META_GROUPS = ["General", "Use & licence", "Coverage", "Spatial", "Quality & lineage", "Other"]
+META_GROUPS = ["General", "Dates", "Use & licence", "Coverage", "Spatial", "Quality & lineage", "Other"]
 _CONFIRM_RX = access.dataset_package.CONFIRM_RX
 
 

@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 // A dataset description as structured sections (summary, Units / Sharing / Data contact,
 // Metadata summary, Known limitations). The server sends plain-text blocks, never HTML.
 const CALLOUT = /^(known limitations|limitations|data quality)/i
@@ -6,8 +7,9 @@ const CALLOUT = /^(known limitations|limitations|data quality)/i
 const isFacts = (b, i) => i > 0 && b.type !== 'list' && b.lines?.length && b.lines.every((l) => l.label && l.text)
   && !(b.lines.length === 1 && CALLOUT.test(b.lines[0].label || ''))
 
-export default function DescriptionBlocks({ blocks, fallback }: { blocks?: any; fallback?: any; children?: any }) {
-  if (!blocks?.length) return <p className="detail-desc">{fallback || 'No description yet.'}</p>
+// children (the "View more metadata" button) go just above Known limitations, or at the end
+export default function DescriptionBlocks({ blocks, fallback, children }: { blocks?: any; fallback?: any; children?: any }) {
+  if (!blocks?.length) return <><p className="detail-desc">{fallback || 'No description yet.'}</p>{children}</>
   // consecutive "Label: value" paragraphs become one table of facts (label column + value column)
   const grouped: any[] = []
   blocks.forEach((b, i) => {
@@ -17,9 +19,20 @@ export default function DescriptionBlocks({ blocks, fallback }: { blocks?: any; 
       else grouped.push({ type: 'facts', lines: [...b.lines] })
     } else grouped.push(b)
   })
+  const isCallout = (b) => b.type !== 'facts' && b.type !== 'list' && b.lines?.length === 1
+    && CALLOUT.test(b.lines[0].label || '')
+  const at = grouped.findIndex((b, i) => i > 0 && isCallout(b))
   return (
     <div className="desc-blocks">
       {grouped.map((b, i) => {
+        const body = block(b, i)
+        return at === i ? <Fragment key={i}>{children}{body}</Fragment> : body
+      })}
+      {at < 0 && children}
+    </div>
+  )
+
+  function block(b, i) {
         if (b.type === 'facts') {
           return (
             <dl key={i} className="meta-grid">
@@ -55,7 +68,5 @@ export default function DescriptionBlocks({ blocks, fallback }: { blocks?: any; 
             ))}
           </p>
         )
-      })}
-    </div>
-  )
+  }
 }

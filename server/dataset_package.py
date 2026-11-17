@@ -72,7 +72,11 @@ def _scrub(v):
 # and any property not listed here stay internal.
 PUBLIC_TABLE_FIELDS = [
     ("adminLevel", "Spatial extent – Administrative level", "Coverage"),
-    ("agolCreated", "Created", "Quality & lineage"),
+    # Dates: when it was published, and the period the data describes (a dataset published in 2026 can
+    # describe 2025). These three are always shown, "Not available" when the catalogue has no date.
+    ("agolCreated", "Published", "Dates"),
+    ("temporalStart", "Temporal extent – Start", "Dates"),
+    ("temporalEnd", "Temporal extent – End", "Dates"),
     ("agolCredits", "Credits", "Use & licence"),
     ("agolKind", "Kind", "General"),
     ("agolExtent", "Spatial extent – Bounding box", "Coverage"),
@@ -97,15 +101,17 @@ PUBLIC_TABLE_FIELDS = [
     ("datasetVersion", "Version", "General"),
     ("methodology", "Methodology", "Quality & lineage"),
     ("region", "Spatial extent – Region", "Coverage"),
-    ("temporalEnd", "Temporal extent – End", "Coverage"),
-    ("temporalStart", "Temporal extent – Start", "Coverage"),
     ("productType", "Product type", "General"),
     ("updateFrequency", "Frequency", "General"),
     ("fileFormat", "Data format", "General"),
     ("featureType", "Feature Type", "General"),
 ]
 FIELD_LABEL = {k: label for k, label, _ in PUBLIC_TABLE_FIELDS}
+ALWAYS_SHOWN = ("agolCreated", "temporalStart", "temporalEnd")    # "Not available" when empty
+NOT_AVAILABLE = "Not available"
+DATE_KEYS = ("agolCreated", "agolModified", "temporalStart", "temporalEnd")
 FIELD_GROUP = {k: group for k, _, group in PUBLIC_TABLE_FIELDS}
+FIELD_ORDER = {k: i for i, (k, _, _) in enumerate(PUBLIC_TABLE_FIELDS)}
 PUBLIC_TABLE_PROPERTIES = set(FIELD_LABEL) | {
     p.strip() for p in os.environ.get("PUBLIC_EXTRA_PROPERTIES", "").split(",") if p.strip()}
 
@@ -171,12 +177,26 @@ def clean_value(key, v, rich=True):
     v = CONFIRM_RX.sub("", v).strip(" ;,")
     if key == "agolRecordCount" and v.replace(",", "").isdigit():
         v = f"{int(v.replace(',', '')):,}"
-    if key in ("agolCreated", "agolModified") and v.isdigit() and len(v) >= 10:   # epoch (ms or s)
-        try:
-            v = time.strftime("%Y-%m-%d", time.gmtime(int(v) / (1000 if len(v) >= 13 else 1)))
-        except (ValueError, OverflowError, OSError):
-            pass
+    if key in DATE_KEYS:
+        v = _as_date(v, keep_time=(key == "agolModified"))
     return v if rich else v.replace("**", "")
+
+
+def _as_date(v, keep_time=False):
+    """A date as YYYY-MM-DD: from epoch (ms or s), MM/DD/YYYY (the catalogue's date fields) or ISO."""
+    v = str(v or "").strip()
+    try:
+        if v.isdigit() and len(v) >= 10:
+            return time.strftime("%Y-%m-%d", time.gmtime(int(v) / (1000 if len(v) >= 13 else 1)))
+        m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", v)
+        if m:
+            return f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
+        m = re.match(r"^(\d{4}-\d{2}-\d{2})[T ]", v)
+        if m and not keep_time:
+            return m.group(1)
+    except (ValueError, OverflowError, OSError):
+        pass
+    return v
 
 
 def key_label(key):
@@ -199,6 +219,12 @@ def public_fields(ext, rich=True):
         v = clean_value(key, props[key], rich)
         if v:
             out.append({"key": key, "label": label, "group": group, "value": v})
+            seen.add(label)
+    for key in ALWAYS_SHOWN:                        # the dates: "Not available" rather than missing
+        label = FIELD_LABEL[key]
+        if label not in seen:
+            pos = next((i for i, f in enumerate(out) if FIELD_ORDER.get(f["key"], 999) > FIELD_ORDER[key]), len(out))
+            out.insert(pos, {"key": key, "label": label, "group": FIELD_GROUP[key], "value": NOT_AVAILABLE})
             seen.add(label)
     for key, v in props.items():                     # PUBLIC_EXTRA_PROPERTIES, if any were added
         if key not in FIELD_LABEL and key_label(key) not in seen:

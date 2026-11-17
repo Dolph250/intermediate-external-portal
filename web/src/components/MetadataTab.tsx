@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import Icon from './Icon'
 import { fmtDate } from '../services/format'
 
-// The dataset page's Metadata tab.
-//  - "View More Metadata": ONLY the table-level custom properties from the catalogue (the 27 public
+// The dataset page's Column metadata tab, and the "View more metadata" button (on the Overview).
+//  - "View more metadata": ONLY the table-level custom properties from the catalogue (the 27 public
 //    fields of dataset_package.PUBLIC_TABLE_FIELDS, by display name), in one pop-up.
 //  - Columns: name / type / unit / description, the column's tags and glossary terms (point at one
 //    for its description), and "Details" for everything about the column (custom properties too).
@@ -22,7 +22,7 @@ type Col = {
 const COLS_SHOWN = 5        // columns shown before "View more"
 const INLINE_PROPS = 2      // column custom properties shown in the table row (the rest: Details)
 const VALUE_CHARS = 220     // a longer value is cut, with its own "Read more"
-const GROUP_ICON = { 'Use & licence': 'lock', General: 'info', Coverage: 'map', Spatial: 'pin', 'Quality & lineage': 'check', Other: 'layers' }
+const GROUP_ICON = { Dates: 'calendar', 'Use & licence': 'lock', General: 'info', Coverage: 'map', Spatial: 'pin', 'Quality & lineage': 'check', Other: 'layers' }
 
 // Light formatting of catalogue text: **bold**, "- " bullets and line breaks (Methodology, quality notes).
 function inline(line: string, key: number) {
@@ -137,9 +137,24 @@ export function GlossaryTerm({ term }: { term: Term }) {
 const TermList = ({ terms }: { terms?: Term[] }) =>
   terms?.length ? <div className="term-row">{terms.map((t) => <GlossaryTerm key={t.fqn || t.name} term={t} />)}</div> : null
 
+// ---- "View more metadata": a button that opens the dataset's full metadata -------------------
+export function MoreMetadataButton({ d }: { d: any }) {
+  const [open, setOpen] = useState(false)
+  const props: Prop[] = d.properties || []
+  return (
+    <>
+      <button type="button" className="meta-link meta-open more-meta-btn" onClick={() => setOpen(true)}
+              aria-haspopup="dialog" title="The dataset's full metadata from the RSA catalogue">
+        <Icon name="layers" size={16} /> View more metadata <em>{props.length}</em> <Icon name="arrow" size={15} />
+      </button>
+      {open && <DatasetMetadataModal d={d} props={props} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
 // ---- Full dataset metadata, grouped, with a filter ---------------------------
 function DatasetMetadataModal({ d, props, onClose }: { d: any; props: Prop[]; onClose: () => void }) {
-  const groups: string[] = d.metadataGroups || ['General', 'Use & licence', 'Coverage', 'Spatial', 'Quality & lineage', 'Other']
+  const groups: string[] = d.metadataGroups || ['General', 'Dates', 'Use & licence', 'Coverage', 'Spatial', 'Quality & lineage', 'Other']
   const [q, setQ] = useState('')
   const [group, setGroup] = useState('All')
   const present = groups.filter((g) => props.some((p) => (p.group || 'Other') === g))
@@ -268,12 +283,8 @@ function ColumnModal({ cols, index, setIndex, onClose }: {
 
 // ---- The tab ------------------------------------------------------------------
 export default function MetadataTab({ d }: { d: any }) {
-  const props: Prop[] = d.properties || []
   const cols: Col[] = d.columnList || []
-  // only the catalogue's table-level custom properties (column metadata is under each column's Details)
-  const allProps = props
   const [allCols, setAllCols] = useState(false)
-  const [showAll, setShowAll] = useState(false)
   const [colIndex, setColIndex] = useState<number | null>(null)
   const shownCols = allCols ? cols : cols.slice(0, COLS_SHOWN)
 
@@ -294,7 +305,7 @@ export default function MetadataTab({ d }: { d: any }) {
 
   return (
     <div className="meta-tab">
-      {/* ---- one header: the data dictionary, and "View More Metadata" for the rest ---- */}
+      {/* ---- the data dictionary ("View more metadata" for the dataset is on the Overview) ---- */}
       <section className="meta-section">
         <div className="meta-top">
           <div>
@@ -302,10 +313,6 @@ export default function MetadataTab({ d }: { d: any }) {
             <p className="muted small">Select a column, or its <b>Details</b> button, for its full metadata
               {colPropLabels.length > 0 ? ' and custom properties' : ''}.</p>
           </div>
-          <button type="button" className="meta-link meta-open" onClick={() => setShowAll(true)}
-                  aria-haspopup="dialog" title="The dataset's metadata from the RSA catalogue (custom properties)">
-            <Icon name="layers" size={16} /> View More Metadata <em>{allProps.length}</em> <Icon name="arrow" size={15} />
-          </button>
         </div>
         {cols.length === 0 ? (
           <p className="empty">No columns of this dataset have been released for public use yet.</p>
@@ -358,7 +365,6 @@ export default function MetadataTab({ d }: { d: any }) {
         )}
       </section>
 
-      {showAll && <DatasetMetadataModal d={d} props={allProps} onClose={() => setShowAll(false)} />}
       {colIndex !== null && cols[colIndex] &&
         <ColumnModal cols={cols} index={colIndex} setIndex={setColIndex} onClose={() => setColIndex(null)} />}
     </div>

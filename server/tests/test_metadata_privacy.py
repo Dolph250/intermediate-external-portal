@@ -32,7 +32,9 @@ def test_metadata_is_clean_and_structured():
     assert m["description"].startswith("This dataset incorporates") and "<p>" not in m["description"]
     assert m["metadataSummary"]["Data provider"] == "Rwanda Energy Group (REG)"
     assert m["metadataSummary"]["Typical uses"] == "Electrification planning."
-    assert m["properties"] == {"Credits": "REG", "Scale": "1:5,000", "Summary": "LV lines", "Data Provider": "REG"}
+    assert m["properties"] == {"Credits": "REG", "Scale": "1:5,000", "Summary": "LV lines", "Data Provider": "REG",
+                               "Published": "Not available", "Temporal extent – Start": "Not available",
+                               "Temporal extent – End": "Not available"}
     assert "identifier" not in m and "source" not in m                   # no Identifier, no Source system
     txt = z.read("Electricity_LV_Line_metadata.txt").decode()
     assert "Data Provider: REG" in txt and "agol" not in txt

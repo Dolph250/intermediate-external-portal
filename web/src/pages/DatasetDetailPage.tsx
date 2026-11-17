@@ -5,7 +5,7 @@ import ShareButtons from '../components/ShareButtons'
 import GetTheData from '../components/getdata/GetTheData'
 import MapModal from '../components/MapModalLazy'
 import DescriptionBlocks from '../components/DescriptionBlocks'
-import MetadataTab from '../components/MetadataTab'
+import MetadataTab, { MoreMetadataButton } from '../components/MetadataTab'
 import { useCatalogue } from '../context/CatalogueContext'
 import { useAuth } from '../context/AuthContext'
 import { themeOf } from '../data/themes'
@@ -14,7 +14,7 @@ import { datasetPath, fmtDateTime, fmtNumber, visitorId, copyText } from '../ser
 import { SkelDetail } from '../components/Skeleton'
 import { isPublicDataset, loadSnapshot, withSnapshot } from '../services/publicRule'
 
-const TABS = [['overview', 'Overview'], ['metadata', 'Metadata'], ['data', 'Get the data']]
+const TABS = [['overview', 'Overview'], ['metadata', 'Column metadata'], ['data', 'Get the data']]
 // older links (?tab=preview / ?tab=access, e.g. the card menu's "API access") land in Get the data
 const OLD_TABS = { preview: 'preview', access: 'download' }
 
@@ -134,7 +134,9 @@ export default function DatasetDetailPage() {
           </div>
         </div>
 
-        <DescriptionBlocks blocks={d.descriptionBlocks} fallback={d.description} />
+        <DescriptionBlocks blocks={d.descriptionBlocks} fallback={d.description}>
+          <div className="more-meta-row"><MoreMetadataButton d={d} /></div>
+        </DescriptionBlocks>
         {/* Sharing comes from the dataset's classification and Contact from its owner in the catalogue:
             a new owner or classification shows here at once, without editing the description */}
         <div className="dataset-facts">
