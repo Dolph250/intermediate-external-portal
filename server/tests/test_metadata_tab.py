@@ -17,7 +17,8 @@ def test_table_fields_use_display_names_in_order(monkeypatch):
     """View More Metadata: the table's custom properties, by display name, none dropped for the description."""
     monkeypatch.setattr(P, "_prop_defs", lambda entity="table": {})
     props = P._public_metadata(EXT)
-    assert [p["label"] for p in props] == ["Coordinate reference system", "Data Provider", "Methodology",
+    assert [p["label"] for p in props] == ["Published", "Temporal extent – Start", "Temporal extent – End",
+                                           "Coordinate reference system", "Data Provider", "Methodology",
                                            "Product type", "Frequency"]
     assert not any(p["label"].lower().startswith("agol") for p in props)
 
@@ -35,7 +36,7 @@ def test_only_allow_listed_table_properties_are_published(monkeypatch):
            "methodology": "**Processing** (reconstructed; confirm with the producer). Points joined to villages."}
     props = {p["key"]: p["value"] for p in P._public_metadata(ext)}
     assert set(props) == {"dataProvider", "agolRecordCount", "dataqualityNotes", "methodology",
-                          "agolKind", "agolVisibleScale"}          # Kind and Visible Scale are public fields
+                          "agolKind", "agolVisibleScale", "agolCreated", "temporalStart", "temporalEnd"}          # Kind and Visible Scale are public fields
     assert props["agolRecordCount"] == "5,982,862"
     assert "Decision" not in props["dataqualityNotes"] and "confirm" not in props["dataqualityNotes"]
     assert props["dataqualityNotes"].startswith("**Known issues**\n- Province misspelled")
@@ -46,3 +47,12 @@ def test_column_properties_are_not_limited_to_the_table_list(monkeypatch):
     monkeypatch.setattr(P, "_prop_defs", lambda entity="table": {})
     keys = {p["key"] for p in P._public_metadata({"unit": "m²", "measurementMethod": "GPS", "updatedBy": "x"}, "tableColumn")}
     assert keys == {"unit", "measurementMethod"}
+
+
+def test_dates_are_always_shown_and_normalised():
+    """Published and the temporal extent: always present, "Not available" when empty, YYYY-MM-DD."""
+    f = {x["label"]: x for x in P.access.dataset_package.public_fields(
+        {"agolCreated": "1781481600000", "temporalStart": "05/01/2025"})}
+    assert f["Published"]["value"] == "2026-06-15" and f["Published"]["group"] == "Dates"
+    assert f["Temporal extent – Start"]["value"] == "2025-05-01"
+    assert f["Temporal extent – End"]["value"] == "Not available"

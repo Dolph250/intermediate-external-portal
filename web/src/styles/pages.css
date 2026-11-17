@@ -645,3 +645,12 @@ html[data-theme="dark"] .drow-map { color: #8FD8F6; }
 /* sector filter: one sky-blue line icon per sector, no coloured tiles */
 .filter-box .theme-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; color: var(--rsa-blue); }
 .filter-box button.active .theme-ic { color: var(--rsa-blue-dark); }
+
+/* "View more metadata" on the Overview, just above Known limitations */
+.more-meta-row { margin: 6px 0 14px; }
+.more-meta-btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 1px solid var(--rsa-blue);
+  border-radius: var(--radius-btn, 6px); background: #fff; color: var(--rsa-blue); font-weight: 600; cursor: pointer; }
+.more-meta-btn:hover { background: var(--rsa-blue); color: #fff; text-decoration: none; }
+.more-meta-btn em { background: rgba(0, 157, 215, .14); color: var(--rsa-blue); }
+.more-meta-btn:hover em { background: rgba(255, 255, 255, .25); color: #fff; }
+@media (max-width: 560px) { .more-meta-btn { width: 100%; justify-content: center; } }

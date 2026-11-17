@@ -88,7 +88,10 @@ const CONFIRM_RX = /\s*\[(confirm|to confirm|tbc|todo)[^\]]*\]/gi
 // lineage and any new property stay internal. Add a property here only when it is safe for anyone to read.
 const LABELS = [
   ['adminLevel', 'Spatial extent – Administrative level', 'Coverage'],
-  ['agolCreated', 'Created', 'Quality & lineage'],
+  // Dates: always shown ("Not available" when empty), on one line in "View more metadata"
+  ['agolCreated', 'Published', 'Dates'],
+  ['temporalStart', 'Temporal extent – Start', 'Dates'],
+  ['temporalEnd', 'Temporal extent – End', 'Dates'],
   ['agolCredits', 'Credits', 'Use & licence'],
   ['agolKind', 'Kind', 'General'],
   ['agolExtent', 'Spatial extent – Bounding box', 'Coverage'], ['boundingBox', 'Spatial extent – Bounding box', 'Coverage'],
@@ -109,8 +112,6 @@ const LABELS = [
   ['datasetVersion', 'Version', 'General'],
   ['methodology', 'Methodology', 'Quality & lineage'],
   ['region', 'Spatial extent – Region', 'Coverage'],
-  ['temporalEnd', 'Temporal extent – End', 'Coverage'],
-  ['temporalStart', 'Temporal extent – Start', 'Coverage'],
   ['productType', 'Product type', 'General'],
   ['updateFrequency', 'Frequency', 'General'],
   ['fileFormat', 'Data format', 'General'],
@@ -208,8 +209,12 @@ const metaValue = (k, v) => {
   if (/^\s*\[(confirm|to confirm|tbc|todo)/i.test(s)) return ''
   s = cleanInternal(s).replace(/^[ ;,-]+(?!\s)|[ ;,]+$/g, '')
   if (k === 'agolRecordCount' && /^\d+$/.test(s)) s = Number(s).toLocaleString('en-US')
-  if ((k === 'agolCreated' || k === 'agolModified') && /^\d{10,}$/.test(s))
-    s = new Date(Number(s) / (s.length >= 13 ? 1 : 0.001)).toISOString().slice(0, 10)
+  if (['agolCreated', 'agolModified', 'temporalStart', 'temporalEnd'].includes(k)) {
+    if (/^\d{10,}$/.test(s)) s = new Date(Number(s) / (s.length >= 13 ? 1 : 0.001)).toISOString().slice(0, 10)
+    const us = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+    if (us) s = `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}`
+    if (k !== 'agolModified') s = s.replace(/^(\d{4}-\d{2}-\d{2})[T ].*$/, '$1')
+  }
   return s
 }
 const norm = (t) => plain(t).toLowerCase().replace(/[–—]/g, '-').replace(/[^a-z0-9]+/g, ' ').trim()
@@ -237,7 +242,11 @@ const metadata = (ext, defs, allowList = false) => {
     .sort((a, b) => ((LABEL[a.key]?.order ?? 1000 + (defs[a.key]?.order ?? 999)) - (LABEL[b.key]?.order ?? 1000 + (defs[b.key]?.order ?? 999)))
       || a.label.localeCompare(b.label))
     .filter((p) => !allowList || (!seen.has(p.label) && seen.add(p.label)))   // one per fact
+    .concat(allowList ? ALWAYS.filter((k) => !seen.has(LABEL[k].label)).map((k) =>
+      ({ key: k, label: LABEL[k].label, value: 'Not available', group: 'Dates', hint: defs[k]?.hint || null })) : [])
+    .sort((a, b) => (LABEL[a.key]?.order ?? 999) - (LABEL[b.key]?.order ?? 999))
 }
+const ALWAYS = ['agolCreated', 'temporalStart', 'temporalEnd']
 // Classification tags shown on a column, each with its description (not glossary terms, not PII / Tier
 // tags and never a hiding level). The tag label's own description, else the tag itself, read once.
 const tagCache = new Map()
