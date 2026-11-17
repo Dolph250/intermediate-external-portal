@@ -171,7 +171,7 @@ function DatasetMetadataModal({ d, props, onClose }: { d: any; props: Prop[]; on
             {['All', ...present].map((g) => (
               <button key={g} type="button" role="tab" aria-selected={group === g}
                       className={group === g ? 'active' : ''} onClick={() => setGroup(g)}>
-                {g !== 'All' && <Icon name={GROUP_ICON[g] || 'layers'} size={14} />} {g}
+                {g !== 'All' && <Icon name={GROUP_ICON[g] || 'layers'} size={13} />} {g}
                 <em>{g === 'All' ? props.length : props.filter((p) => (p.group || 'Other') === g).length}</em>
               </button>
             ))}
