@@ -410,9 +410,12 @@
 .meta-modal.wide { width: min(980px, 100%); }
 .meta-modal .modal-head h2 { overflow-wrap: anywhere; }
 .meta-toolbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 18px; }
-.meta-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.meta-chips button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: var(--radius-pill);
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
+/* compact group tabs: all of them fit on one line in the window (they wrap only on small screens) */
+.meta-chips { display: flex; gap: 5px; flex-wrap: wrap; flex: 1 1 100%; }
+.meta-chips button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: var(--radius-pill);
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font: inherit; font-size: .8rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap; line-height: 1.4; }
+.meta-chips button em { font-size: .7rem; padding: 0 6px; }
 .meta-chips button em { background: var(--surface-2); color: var(--ink-2); }
 .meta-chips button.active { background: var(--rsa-blue); border-color: var(--rsa-blue); color: #fff; }
 .meta-chips button.active em { background: rgba(255, 255, 255, .25); color: #fff; }
