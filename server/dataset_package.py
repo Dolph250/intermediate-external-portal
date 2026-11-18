@@ -47,6 +47,7 @@ INTERNAL = {p.strip() for p in os.environ.get(
 
 # Custom properties that describe people or internal workflow: never in a download.
 PRIVATE = {"agolItemId", "agolUrl", "agolOwner", "geohubCataloguedBy", "geohubUpdatedBy", "isReady",
+           "isCatalogued", "cataloguedBy", "cataloguedAt",
            "portalStatus", "coverImage",
            # internal ArcGIS plumbing: where the layer lives and how it is shared inside RSA
            "agolSharing", "agolLayerId"}
