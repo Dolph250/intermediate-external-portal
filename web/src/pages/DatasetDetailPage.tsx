@@ -28,6 +28,13 @@ export default function DatasetDetailPage() {
   const { update, remove } = useCatalogue()
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
+  // the browser tab shows the dataset's display name (put back when leaving the page)
+  useEffect(() => {
+    if (!d?.title) return
+    const before = document.title
+    document.title = `${d.title} · Geospatial Data Portal`
+    return () => { document.title = before }
+  }, [d?.title])
   // ?tab=overview|metadata|data (and ?view= for the Get the data sub-tabs) so links and
   // the return from Sign in land on the right place
   const [params, setParams] = useSearchParams()
