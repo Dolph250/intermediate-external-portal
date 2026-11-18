@@ -420,7 +420,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
               {t.rows?.length > 0 && t.columns?.length > 0 && <Rows cols={t.columns} rows={t.rows} total={t.totalRows} big={big} />}
               {t.datasets?.length > 0 && (
                 <ul className="askd-datasets">{t.datasets.map(d => (
-                  <li key={d.fqn}><a href={datasetHref(d.fqn)}>{d.title}</a>{d.description && <span>{d.description}</span>}</li>))}
+                  <li key={d.fqn}><a href={datasetHref(d.fqn)}><Svg d={I.map} size={14} /> Open dataset: {d.title}</a>{d.description && <span>{d.description}</span>}</li>))}
                 </ul>)}
               {t.requestable?.length > 0 && (
                 <div className="askd-request">

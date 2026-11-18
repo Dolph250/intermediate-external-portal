@@ -56,7 +56,7 @@ export default function ChatWidget() {
     <>
       <AskData ask={askTheData} models={askModels} loadHistory={askHistory} rate={askRate} portal="public"
                canDownload={(t: any) => mayDownload(t, user)}
-               suggestions={SUGGESTIONS} subtitle="GPT-4o and MCP catalogue search"
+               suggestions={SUGGESTIONS} subtitle="Ask about Rwanda's geospatial data"
                onMap={(geojson: any, title: string) => setMap({
                  fqn: `chat-${Date.now()}`, title: title || 'Map from the GeoHub AI Assistant',
                  theme: 'Other', color: '#22D3EE', geojson, total: geojson?.numberMatched, fromChat: true })} />
