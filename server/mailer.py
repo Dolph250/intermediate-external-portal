@@ -458,6 +458,17 @@ def package_requested(entries):
         + _button(mine, "Follow my request")
         + '<p style="color:#55636F;font-size:13px">You will be asked to sign in to the portal first.</p>'))
 
+    package_alert(entries)
+    return res
+
+
+def package_alert(entries, only=None):
+    """The new-request alert to the RSA team (every address from admin_emails()), or to `only`.
+    Returns {address: sent?}."""
+    r = entries[0]
+    ref = r.get("group") or r["id"]
+    titles = [e.get("dataRequested") or e.get("datasetTitle") or e["dataset"] for e in entries]
+    listing = "\n".join(f"  - {t}" for t in titles)
     portal = os.environ.get("PORTAL_PUBLIC_URL", "http://localhost:5173/geohub").rstrip("/")
     review = f"{portal}/access?request={r['id']}"
     why = r.get("reason") or r.get("note") or "-"
@@ -475,12 +486,17 @@ def package_requested(entries):
                       + _button(review, "Review the request")
                       + f"<p style=\"color:#55636F;font-size:13px\">Reference {html.escape(ref)}. "
                       "You will be asked to sign in to GeoHub with your admin account first.</p>")
-    admins = admin_emails()
+    admins = only or admin_emails()
     if not admins:
         print("[email] no admin to alert: set GEOHUB_TEAM or create an admin account")
+    out = {}
     for a in admins:                                    # one email each: a bad address can't block the others
-        send(a, subject, body_text, body_html)
-    return res
+        try:
+            out[a] = send(a, subject, body_text, body_html)
+        except Exception as e:                          # noqa: BLE001
+            print(f"[email] alert to {a} failed: {e}")
+            out[a] = False
+    return out
 
 
 def package_approved(r, days):
