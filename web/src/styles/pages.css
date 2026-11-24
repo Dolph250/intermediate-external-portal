@@ -657,3 +657,19 @@ html[data-theme="dark"] .drow-map { color: #8FD8F6; }
 .more-meta-btn em { background: rgba(0, 157, 215, .14); color: var(--rsa-blue); }
 .more-meta-btn:hover em { background: rgba(255, 255, 255, .25); color: #fff; }
 @media (max-width: 560px) { .more-meta-btn { width: 100%; justify-content: center; } }
+
+/* sign-up step 2: the emailed code, one round box per digit */
+.otp-form { align-items: center; text-align: center; }
+.otp-icon { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 4px;
+  background: var(--brand-50, #E8F2F9); color: var(--brand, #0B6E9E); }
+.otp-lead { margin: 0 0 6px; color: var(--ink-2); }
+.otp-boxes { display: flex; justify-content: center; gap: 10px; margin: 10px 0 4px; flex-wrap: nowrap; }
+.otp-box { width: 52px; height: 52px; border-radius: 50%; border: 1.5px solid var(--line, #D5DDE3); background: #EEF1F4;
+  text-align: center; font-size: 1.35rem; font-weight: 700; color: var(--ink, #12212C); padding: 0; outline: none;
+  transition: border-color .15s, background .15s, box-shadow .15s; }
+.otp-box:focus { border-color: var(--brand, #0B6E9E); background: #fff; box-shadow: 0 0 0 3px rgba(11,110,158,.15); }
+.otp-box:not(:placeholder-shown):not([value=""]) { background: #fff; }
+.otp-resend { font-size: .9rem; color: var(--ink-2); margin: 6px 0 0; }
+.otp-timer { font-variant-numeric: tabular-nums; }
+.otp-form .linkish, .auth-switch .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--brand, #0B6E9E); font-weight: 600; cursor: pointer; }
+@media (max-width: 420px) { .otp-boxes { gap: 6px; } .otp-box { width: 42px; height: 42px; font-size: 1.15rem; } }

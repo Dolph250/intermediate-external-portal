@@ -16,7 +16,9 @@ data steward approves the request in the internal GeoHub portal.
     GET  /datasets/{fqn}/raster          a light GeoTIFF of an image dataset for the map (not for restricted)
     POST /datasets/{fqn}/view            {visitor}   counts one view per visitor per day
     POST /datasets/{fqn}/share           {platform}  counts a share
-    POST /auth/signup                    {firstName,lastName,email,phone,organisation,password}
+    POST /auth/signup(/start)            {firstName,lastName,email,phone,organisation,password} -> code emailed
+    POST /auth/signup/resend             {email}
+    POST /auth/signup/verify             {email, code} -> account created, {token, user}
     POST /auth/login                     {email,password}
     GET  /auth/me
     POST /auth/change-password           {currentPassword,newPassword}
@@ -363,6 +365,22 @@ CREATE TABLE IF NOT EXISTS dataset_shares (
     at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS dataset_shares_fqn ON dataset_shares (fqn);
+
+-- Sign-ups waiting for their email code: the account is created only once the code is entered.
+CREATE TABLE IF NOT EXISTS pending_signups (
+    email          TEXT PRIMARY KEY,                   -- lower case
+    first_name     TEXT        NOT NULL,
+    last_name      TEXT        NOT NULL,
+    phone          TEXT        NOT NULL,
+    organisation   TEXT,
+    password_hash  TEXT        NOT NULL,               -- scrypt hash, as in public_users
+    code_hash      TEXT        NOT NULL,               -- HMAC of the code: never the code itself
+    expires_at     TIMESTAMPTZ NOT NULL,
+    attempts       INTEGER     NOT NULL DEFAULT 0,
+    sends          INTEGER     NOT NULL DEFAULT 1,
+    sent_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 
@@ -1559,8 +1577,15 @@ def share(fqn: str, payload: dict = Body(default={}), authorization: str = Heade
 _fails = {}
 
 
-@app.post("/auth/signup")
-def signup(payload: dict = Body(...)):
+SIGNUP_CODE_DIGITS = max(4, min(8, int(os.environ.get("SIGNUP_CODE_DIGITS", "6"))))
+SIGNUP_CODE_MINUTES = int(os.environ.get("SIGNUP_CODE_MINUTES", "10"))
+SIGNUP_RESEND_SECONDS = int(os.environ.get("SIGNUP_RESEND_SECONDS", "60"))
+SIGNUP_MAX_TRIES = 5          # wrong codes before the code is cancelled
+SIGNUP_MAX_SENDS = 5          # codes per email address per sign-up
+
+
+def _signup_form(payload):
+    """The sign-up form, checked. Returns the clean values or raises 400 / 409."""
     first = (payload.get("firstName") or "").strip()
     last = (payload.get("lastName") or "").strip()
     email = (payload.get("email") or "").strip().lower()
@@ -1569,7 +1594,7 @@ def signup(payload: dict = Body(...)):
     pw = payload.get("password") or ""
     if not first or not last:
         raise HTTPException(400, "Enter your first and last name.")
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email) or len(email) > 254:
         raise HTTPException(400, "Enter a valid email address.")
     if not re.match(r"^\+?\d{9,15}$", phone):
         raise HTTPException(400, "Enter a valid phone number, e.g. +250788123456.")
@@ -1578,13 +1603,121 @@ def signup(payload: dict = Body(...)):
                                  "a number and a special character.")
     if query("SELECT 1 AS x FROM public_users WHERE lower(email) = %s", (email,), one=True):
         raise HTTPException(409, "An account with this email already exists. Sign in instead.")
+    return dict(first=first[:80], last=last[:80], email=email, phone=phone, org=(org or "")[:160] or None, pw=pw)
+
+
+def _code_hash(email, code):
+    return hmac.new(SECRET.encode() if isinstance(SECRET, str) else SECRET,
+                    f"signup|{email}|{code}".encode(), hashlib.sha256).hexdigest()
+
+
+def _send_code(email, first, code):
+    """Email the code. Without a mail server (a PC test) it is printed in the API window."""
+    if not mailer:
+        print(f"[auth] sign-up code for {email}: {code}", file=sys.stderr)
+        return
+    spaced = " ".join(code)
+    mailer.send(email, f"Rwanda Space Agency: your verification code {code}",
+                f"Hello {first},\n\nYour Geospatial Data Portal verification code is: {code}\n\n"
+                f"Enter it on the sign-up page to create your account. It works for {SIGNUP_CODE_MINUTES} minutes.\n\n"
+                "If you did not try to create an account, ignore this email: nothing is created without the code.\n",
+                mailer._wrap("Verify your email",
+                             f"<p>Hello {html.escape(first)},</p><p>Enter this code on the sign-up page to create "
+                             "your Geospatial Data Portal account:</p>"
+                             f"<p style=\"font-size:30px;font-weight:700;letter-spacing:10px;color:#0B4F79;margin:18px 0\">{spaced}</p>"
+                             f"<p style=\"color:#55636F;font-size:13px\">The code works for {SIGNUP_CODE_MINUTES} minutes. "
+                             "If you did not try to create an account, ignore this email: nothing is created "
+                             "without the code.</p>"))
+
+
+def _new_code():
+    return "".join(str(secrets.randbelow(10)) for _ in range(SIGNUP_CODE_DIGITS))
+
+
+def _pending_info(email, row=None):
+    return {"verify": True, "email": email, "digits": SIGNUP_CODE_DIGITS, "minutes": SIGNUP_CODE_MINUTES,
+            "resendIn": SIGNUP_RESEND_SECONDS}
+
+
+@app.post("/auth/signup")
+@app.post("/auth/signup/start")
+def signup(payload: dict = Body(...)):
+    """Step 1 of 2: check the form and email a code. The account is created by /auth/signup/verify,
+    so nobody can open an account with an email address they cannot read."""
+    f = _signup_form(payload)
+    old = query("SELECT sends, sent_at FROM pending_signups WHERE email = %s", (f["email"],), one=True)
+    if old:
+        wait = query("SELECT EXTRACT(EPOCH FROM (now() - sent_at)) AS s FROM pending_signups WHERE email = %s",
+                     (f["email"],), one=True)
+        if wait and float(wait["s"]) < SIGNUP_RESEND_SECONDS:
+            raise HTTPException(429, f"A code was just sent to {f['email']}. Wait a minute before asking for another.")
+        if int(old["sends"]) >= SIGNUP_MAX_SENDS and float(wait["s"]) < 3600:
+            raise HTTPException(429, "Too many codes were sent to this address. Try again in an hour.")
+    code = _new_code()
+    sends = 1 if not old or float(wait["s"]) >= 3600 else int(old["sends"]) + 1
+    query("""INSERT INTO pending_signups (email, first_name, last_name, phone, organisation, password_hash,
+                                         code_hash, expires_at, attempts, sends, sent_at)
+             VALUES (%s, %s, %s, %s, %s, %s, %s, now() + (%s * interval '1 minute'), 0, %s, now())
+             ON CONFLICT (email) DO UPDATE SET first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
+                 phone = EXCLUDED.phone, organisation = EXCLUDED.organisation, password_hash = EXCLUDED.password_hash,
+                 code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, attempts = 0,
+                 sends = EXCLUDED.sends, sent_at = now()""",
+          (f["email"], f["first"], f["last"], f["phone"], f["org"], hash_password(f["pw"]),
+           _code_hash(f["email"], code), SIGNUP_CODE_MINUTES, sends))
+    _send_code(f["email"], f["first"], code)
+    return _pending_info(f["email"])
+
+
+@app.post("/auth/signup/resend")
+def signup_resend(payload: dict = Body(...)):
+    """A new code for a sign-up in progress (the old one stops working)."""
+    email = (payload.get("email") or "").strip().lower()
+    p = query("SELECT *, EXTRACT(EPOCH FROM (now() - sent_at)) AS age FROM pending_signups WHERE email = %s",
+              (email,), one=True)
+    if not p:
+        raise HTTPException(404, "This sign-up has expired. Fill in the form again.")
+    if float(p["age"]) < SIGNUP_RESEND_SECONDS:
+        raise HTTPException(429, f"Wait {int(SIGNUP_RESEND_SECONDS - float(p['age'])) + 1} seconds before asking for a new code.")
+    if int(p["sends"]) >= SIGNUP_MAX_SENDS and float(p["age"]) < 3600:
+        raise HTTPException(429, "Too many codes were sent to this address. Try again in an hour.")
+    code = _new_code()
+    query("""UPDATE pending_signups SET code_hash = %s, expires_at = now() + (%s * interval '1 minute'),
+             attempts = 0, sends = sends + 1, sent_at = now() WHERE email = %s""",
+          (_code_hash(email, code), SIGNUP_CODE_MINUTES, email))
+    _send_code(email, p["first_name"], code)
+    return _pending_info(email)
+
+
+@app.post("/auth/signup/verify")
+def signup_verify(payload: dict = Body(...)):
+    """Step 2 of 2: the right code creates the account and signs the visitor in."""
+    email = (payload.get("email") or "").strip().lower()
+    code = re.sub(r"\D", "", str(payload.get("code") or ""))
+    p = query("SELECT *, (expires_at < now()) AS expired FROM pending_signups WHERE email = %s", (email,), one=True)
+    if not p:
+        raise HTTPException(404, "This sign-up has expired. Fill in the form again.")
+    if p["expired"]:
+        raise HTTPException(410, "This code has expired. Ask for a new code.")
+    if int(p["attempts"]) >= SIGNUP_MAX_TRIES:
+        raise HTTPException(429, "Too many wrong codes. Ask for a new code.")
+    if len(code) != SIGNUP_CODE_DIGITS or not hmac.compare_digest(_code_hash(email, code), p["code_hash"]):
+        query("UPDATE pending_signups SET attempts = attempts + 1 WHERE email = %s", (email,))
+        left = SIGNUP_MAX_TRIES - int(p["attempts"]) - 1
+        raise HTTPException(400, "That code is not correct." + (f" {left} attempt(s) left." if left > 0
+                                                                  else " Ask for a new code."))
+    if query("SELECT 1 AS x FROM public_users WHERE lower(email) = %s", (email,), one=True):
+        query("DELETE FROM pending_signups WHERE email = %s", (email,))
+        raise HTTPException(409, "An account with this email already exists. Sign in instead.")
     uid = secrets.token_hex(12)
     query("""INSERT INTO public_users (id, first_name, last_name, email, phone, organisation, password_hash)
-             VALUES (%s, %s, %s, %s, %s, %s, %s)""", (uid, first, last, email, phone, org, hash_password(pw)))
+             VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+          (uid, p["first_name"], p["last_name"], email, p["phone"], p["organisation"], p["password_hash"]))
+    query("DELETE FROM pending_signups WHERE email = %s", (email,))
+    query("DELETE FROM pending_signups WHERE expires_at < now() - interval '1 day'")   # tidy old ones
     u = query("SELECT * FROM public_users WHERE id = %s", (uid,), one=True)
     if mailer:                                   # in the background: a slow mail server never delays sign-up
         _later(mailer.send, email, "Welcome to the RSA Geospatial Data Portal",
-               f"Hello {first},\n\nYour account is ready. Browse datasets and request access from "
+               f"Hello {p['first_name']},\n\nYour account is ready. Browse datasets and request access from "
                "any dataset page; you will be emailed when a request is approved.\n")
     return {"token": make_token(u), "user": public_user(u)}
 

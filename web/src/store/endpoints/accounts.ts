@@ -5,7 +5,9 @@ import { publicReq } from '../requests'
 
 export const accountsApi = api.injectEndpoints({
   endpoints: (b) => ({
-    signUp: b.mutation<any, Args>({ query: ([form]) => publicReq('/auth/signup', { method: 'POST', body: form }) }),
+    signUp: b.mutation<any, Args>({ query: ([form]) => publicReq('/auth/signup/start', { method: 'POST', body: form }) }),
+    resendSignupCode: b.mutation<any, Args>({ query: ([email]) => publicReq('/auth/signup/resend', { method: 'POST', body: { email } }) }),
+    verifySignup: b.mutation<any, Args>({ query: ([email, code]) => publicReq('/auth/signup/verify', { method: 'POST', body: { email, code } }) }),
     signIn: b.mutation<any, Args>({ query: ([email, password]) => publicReq('/auth/login', { method: 'POST', body: { email, password } }) }),
     getMe: b.query<any, Args>({ query: () => publicReq('/auth/me', { auth: true }) }),
     forgotPassword: b.mutation<any, Args>({ query: ([email]) => publicReq('/auth/forgot-password', { method: 'POST', body: { email } }) }),

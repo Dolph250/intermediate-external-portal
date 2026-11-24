@@ -32,3 +32,19 @@ CREATE TABLE IF NOT EXISTS dataset_shares (
     at        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS dataset_shares_fqn ON dataset_shares (fqn);
+
+-- Sign-ups waiting for their email code: the account is created only once the code is entered.
+CREATE TABLE IF NOT EXISTS pending_signups (
+    email          TEXT PRIMARY KEY,                   -- lower case
+    first_name     TEXT        NOT NULL,
+    last_name      TEXT        NOT NULL,
+    phone          TEXT        NOT NULL,
+    organisation   TEXT,
+    password_hash  TEXT        NOT NULL,               -- scrypt hash, as in public_users
+    code_hash      TEXT        NOT NULL,               -- HMAC of the code: never the code itself
+    expires_at     TIMESTAMPTZ NOT NULL,
+    attempts       INTEGER     NOT NULL DEFAULT 0,
+    sends          INTEGER     NOT NULL DEFAULT 1,
+    sent_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);

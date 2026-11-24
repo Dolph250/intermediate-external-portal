@@ -32,6 +32,8 @@ export const getMapGeojson = (fqn: string): Promise<any> => request(mapReq(fqn))
 
 // ---- accounts
 export const signUp = run(accountsApi.endpoints.signUp)
+export const resendSignupCode = run(accountsApi.endpoints.resendSignupCode)
+export const verifySignup = run(accountsApi.endpoints.verifySignup)
 export const signIn = run(accountsApi.endpoints.signIn)
 export const getMe = run<User>(accountsApi.endpoints.getMe)
 export const forgotPassword = run(accountsApi.endpoints.forgotPassword)
