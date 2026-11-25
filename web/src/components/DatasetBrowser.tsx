@@ -23,6 +23,8 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
   const [limit, setLimit] = useState(pageSize || Infinity)
   const [loadingMore, setLoadingMore] = useState(false)
   const timer = useRef(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const viewRef = useRef<HTMLDivElement>(null)
   const q = params.get('q') || ''
   const rawTheme = params.get('theme') || ''
   const theme = rawTheme ? themeKey(rawTheme) : ''
@@ -54,6 +56,19 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
   // a new filter or sort starts again from the first page
   useEffect(() => { setLimit(pageSize || Infinity) }, [q, theme, source, sort, pageSize])
   useEffect(() => () => clearTimeout(timer.current), [])
+  // ?focus=search / ?focus=view (the tiles on the home page): put the visitor on that control
+  useEffect(() => {
+    const f = params.get('focus')
+    if (f !== 'search' && f !== 'view') return
+    const t = setTimeout(() => {
+      const el = f === 'search' ? searchRef.current : viewRef.current
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      if (f === 'search') searchRef.current?.focus({ preventScroll: true })
+      else { viewRef.current?.classList.add('pulse'); setTimeout(() => viewRef.current?.classList.remove('pulse'), 2600) }
+      set('focus', '')
+    }, 250)
+    return () => clearTimeout(t)
+  }, [params.get('focus')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const visible = shown.slice(0, limit)
   const remaining = shown.length - visible.length
@@ -73,7 +88,7 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
         <div className="filter-box">
           <label className="filter-search">
             <Icon name="search" size={16} />
-            <input type="search" value={q} onChange={(e) => set('q', e.target.value)} placeholder="Filter by keyword" />
+            <input ref={searchRef} type="search" value={q} onChange={(e) => set('q', e.target.value)} placeholder="Filter by keyword" />
           </label>
         </div>
         <div className="filter-box">
@@ -100,7 +115,8 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
               {theme && <> in <b>{themeOf(theme).label}</b></>}{q && <> matching “{q}”</>}</span>
             <h2 className="pill-title"><Icon name="layers" size={19} /> {title}</h2>
             <div className="pill-right">
-            <div className="view-toggle" role="group" aria-label="Show datasets as">
+            <span className="view-caption" id="view-caption">View</span>
+            <div className="view-toggle" ref={viewRef} role="group" aria-labelledby="view-caption">
               <button type="button" className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'}
                       title="Grid view" onClick={() => setView('grid')}><Icon name="grid" size={16} /></button>
               <button type="button" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AuthLayout from './AuthLayout'
 import PasswordInput from '../components/PasswordInput'
@@ -6,6 +7,7 @@ import Icon from '../components/Icon'
 import InputIcon from '../components/InputIcon'
 import { useAuth } from '../context/AuthContext'
 import { resendSignupCode } from '../services/api'
+import { TermsModal } from '../components/TermsOfUse'
 
 export const passwordIsValid = (p) =>
   p.length >= 8 && p.length <= 64 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p)
@@ -58,6 +60,7 @@ export default function SignUpPage() {
   const [code, setCode] = useState('')
   const [wait, setWait] = useState(0)
   const [note, setNote] = useState(null)
+  const [showTerms, setShowTerms] = useState(false)
   useEffect(() => {
     if (wait <= 0) return
     const t = setTimeout(() => setWait((w) => w - 1), 1000)
@@ -140,11 +143,13 @@ export default function SignUpPage() {
         <p className="hint">8–64 characters with uppercase, lowercase, a number and a special character.</p>
         <label>Confirm password *<PasswordInput autoComplete="new-password" value={f.confirm} onChange={upd('confirm')} /></label>
         <label className="check-line"><input type="checkbox" checked={f.terms} onChange={upd('terms')} />
-          <span>I agree to the <Link to="/about#terms">terms of use</Link> and to RSA storing my contact details to process data requests.</span></label>
+          <span>I agree to the <a href="#terms" onClick={(e) => { e.preventDefault(); setShowTerms(true) }}>terms of use</a> and to RSA storing my contact details to process data requests.</span></label>
         {err && <p className="alert error">{err}</p>}
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Sending the code…' : <><Icon name="mail" size={17} /> Continue: email me a code</>}</button>
       </form>
       <p className="auth-switch">Already have an account? <Link to={next ? `/signin?next=${encodeURIComponent(next)}` : '/signin'}>Sign in</Link></p>
+      {showTerms && createPortal(<TermsModal onClose={() => setShowTerms(false)}
+                                             onAccept={() => setF((x) => ({ ...x, terms: true }))} />, document.body)}
     </AuthLayout>
   )
 }

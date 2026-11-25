@@ -1,5 +1,5 @@
-import { Route, Routes, useLocation } from 'react-router-dom'
-import { Suspense, lazy, useEffect } from 'react'
+import { Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { Suspense, lazy, useEffect, useRef } from 'react'
 import { SkelDetail, SkelPage } from './components/Skeleton'
 import Header from './components/Header'
 import Footer from './components/Footer'
@@ -19,11 +19,55 @@ const NotebookPage = lazy(() => import('./pages/NotebookPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
 
+// Where each page was scrolled to, per history entry: Back (browser or the page's own button) returns
+// to the same place, e.g. the "View the whole catalogue" section of the home page, not to the top.
+// A new page opens at the top (or at its #anchor); filter changes on the same page keep the position.
+const SCROLL_KEY = 'gdp.scroll'
+const readScroll = (): Record<string, number> => { try { return JSON.parse(sessionStorage.getItem(SCROLL_KEY) || '{}') } catch { return {} } }
+function useScrollMemory(key: string, pathname: string, hash: string, navType: string) {
+  const prevPath = useRef(pathname)
+  useEffect(() => { try { window.history.scrollRestoration = 'manual' } catch { /* old browser */ } }, [])
+  useEffect(() => {                                    // remember this entry's position while it is shown
+    let last = window.scrollY
+    let t: any
+    const write = () => {
+      const all = readScroll(); all[key] = last
+      const keys = Object.keys(all); if (keys.length > 60) delete all[keys[0]]
+      try { sessionStorage.setItem(SCROLL_KEY, JSON.stringify(all)) } catch { /* private window */ }
+    }
+    const onScroll = () => { last = window.scrollY; clearTimeout(t); t = setTimeout(write, 150) }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    // leaving this entry: keep the last position seen on it (the next page has not scrolled it yet)
+    return () => { clearTimeout(t); write(); window.removeEventListener('scroll', onScroll) }
+  }, [key])
+  useEffect(() => {
+    const samePage = prevPath.current === pathname
+    prevPath.current = pathname
+    const y = readScroll()[key]
+    if (navType === 'POP' && y != null) {              // Back / Forward: wait until the page is tall enough
+      let tries = 0
+      const go = () => {
+        if (document.documentElement.scrollHeight - window.innerHeight >= y - 4 || tries > 60) window.scrollTo(0, y)
+        else { tries += 1; setTimeout(go, 50) }
+      }
+      go()
+      return
+    }
+    if (hash) {                                        // a link to a section: #about-portal, #terms...
+      setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' }), 120)
+      return
+    }
+    if (!samePage) window.scrollTo(0, 0)
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 export default function App() {
   const { themeCounts } = useCatalogue()
-  const { pathname } = useLocation()
+  const loc = useLocation()
+  const { pathname } = loc
+  const navType = useNavigationType()
   const bare = ['/signin', '/signup', '/forgot-password', '/reset-password'].includes(pathname)
-  useEffect(() => { if (!pathname.startsWith('/datasets/')) window.scrollTo(0, 0) }, [pathname])
+  useScrollMemory(loc.key, pathname, loc.hash, navType)
 
   return (
     <>

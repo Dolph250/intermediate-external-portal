@@ -77,7 +77,7 @@ export default function DatasetDetailPage() {
   }, [params])
 
   useEffect(() => {
-    setD(null); setError(null); window.scrollTo(0, 0)
+    setD(null); setError(null)
     Promise.all([getDataset(fqn), loadSnapshot()]).then(([raw, snap]) => {
       // an old link with the catalogue identifier: show the public name in the address bar instead
       if (raw?.fqn && raw.fqn !== fqn) {
@@ -197,7 +197,7 @@ function Overview({ d }: { d?: any; children?: any }) {
         <li>Cite the source; ready-made citations are at the bottom of this tab.</li>
         <li>Do not redistribute the data without permission.</li>
         <li>Respect the stated purpose of your access request.</li>
-        <li>Report errors or gaps to <a href="mailto:info@space.gov.rw">info@space.gov.rw</a>.</li>
+        <li>Report errors or gaps to <a href="mailto:geospatial@space.gov.rw">geospatial@space.gov.rw</a>.</li>
       </ul>
       <dl className="facts">
         <div><dt>Owner</dt><dd>{d.owners.join(', ') || '—'}</dd></div>

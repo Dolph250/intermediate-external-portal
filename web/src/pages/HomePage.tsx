@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import CountUp from '../components/CountUp'
 import RequestDataButton from '../components/RequestData'
@@ -8,6 +8,8 @@ import { useCatalogue } from '../context/CatalogueContext'
 import { useAuth } from '../context/AuthContext'
 import { THEMES, themeKey, HERO_IMAGE } from '../data/themes'
 import useReveal from '../hooks/useReveal'
+import MapModal from '../components/MapModalLazy'
+import { datasetPath } from '../services/format'
 
 const SLIDES = `${import.meta.env.BASE_URL}slides`
 
@@ -20,7 +22,21 @@ const many = (n: number) => (n >= 10 ? `${Math.floor(n / 10) * 10}+ datasets` : 
 export default function HomePage() {
   const { datasets, stats, themeCounts, loading } = useCatalogue()
   const { user } = useAuth()
+  const navigate = useNavigate()
+  const [mapOf, setMapOf] = useState(null)
   useReveal([loading])
+  // the most recently updated datasets: the map preview and the download/API example use them
+  const newest = useMemo(() => [...datasets].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), [datasets])
+  const tiles = [
+    ['search', 'Search datasets', 'Opens the catalogue with the search box ready',
+      () => navigate('/datasets?focus=search')],
+    ['grid', 'Grid or list view', 'Opens the catalogue at the view switch',
+      () => navigate('/datasets?focus=view')],
+    ['pin', 'Map preview', 'Shows the most recent dataset on the map',
+      () => { const m = newest.find((d) => d.hasMap); m ? setMapOf(m) : navigate('/datasets') }],
+    ['download', 'Download & API', 'Opens the download and API code of a recent dataset',
+      () => { const d = newest[0]; navigate(d ? `${datasetPath(d.fqn)}?tab=data&view=download&focus=code` : '/datasets') }],
+  ]
 
   const sectors = useMemo(() => {
     const n: Record<string, number> = {}
@@ -58,7 +74,10 @@ export default function HomePage() {
             <a href="#about-portal" className="btn btn-ghost btn-lg"><Icon name="info" size={18} /> About the portal</a>
           </div>
         </div>
-        <a href="#about-portal" className="lux-scroll" aria-label="Scroll down"><span /></a>
+        <a href="#about-portal" className="lux-scroll-wrap" aria-label="About the portal: scroll down">
+          <span className="lux-scroll" aria-hidden="true"><span /></span>
+          <span className="lux-scroll-label">About the portal</span>
+        </a>
       </section>
 
       {/* ---------- key figures ---------- */}
@@ -96,7 +115,10 @@ export default function HomePage() {
           <p>Published datasets can be previewed on a map and downloaded, or read straight from Python, R,
             Jupyter or Excel with a free account. Datasets that are not published yet stay with the institutions
             that hold them, and you can ask for them through the portal.</p>
-          <Link to="/about" className="btn btn-outline"><Icon name="info" size={16} /> More about the portal</Link>
+          <div className="lux-intro-actions">
+            <Link to="/about" className="btn btn-outline"><Icon name="info" size={16} /> More about the portal</Link>
+            <RequestDataButton className="btn btn-primary" openKey="intro"><Icon name="send" size={16} /> Request a dataset</RequestDataButton>
+          </div>
         </div>
       </section>
 
@@ -178,12 +200,13 @@ export default function HomePage() {
           </div>
         </div>
         <ul className="lux-cta-points">
-          <li><Icon name="search" size={22} /><span>Search datasets</span></li>
-          <li><Icon name="grid" size={22} /><span>Grid or list view</span></li>
-          <li><Icon name="pin" size={22} /><span>Map preview</span></li>
-          <li><Icon name="download" size={22} /><span>Download &amp; API</span></li>
+          {tiles.map(([icon, label, hint, go]: any) => (
+            <li key={label}><button type="button" onClick={go} title={hint}>
+              <Icon name={icon} size={22} /><span>{label}</span></button></li>
+          ))}
         </ul>
       </section>
+      <MapModal dataset={mapOf} onClose={() => setMapOf(null)} />
     </div>
   )
 }

@@ -34,7 +34,7 @@ export function TermsContent() {
           data by the relevant data-owning institution.</li>
       <li>The Rwanda Space Agency and the data owners are not liable for decisions or losses resulting from the
           use of the data or of analyses derived from it.</li>
-      <li>Found an error? Write to <a href="mailto:info@space.gov.rw">info@space.gov.rw</a> with the dataset name.</li>
+      <li>Found an error? Write to us on <a href="mailto:geospatial@space.gov.rw">geospatial@space.gov.rw</a> with the dataset name.</li>
     </ul>
     </>
   )

@@ -23,7 +23,6 @@ export default function SignInPage() {
   return (
     <AuthLayout title="Sign in to your account" subtitle="Request datasets, follow your requests and see your access tokens.">
       {params.get('reason') === 'share' && <p className="alert info">Sign in to share this dataset. No account yet? Create one below, it's free.</p>}
-      {params.get('reason') === 'request' && <p className="alert info">Sign in to request data. No account yet? Create one below, it's free; the request form opens right after.</p>}
       {params.get('reset') === '1' && <p className="alert success">Your password was changed. Sign in with your new password.</p>}
       <form className="form" onSubmit={submit}>
         <label>Email<InputIcon icon="mail" type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="you@example.com" /></label>

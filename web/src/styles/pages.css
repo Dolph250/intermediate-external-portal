@@ -673,3 +673,9 @@ html[data-theme="dark"] .drow-map { color: #8FD8F6; }
 .otp-timer { font-variant-numeric: tabular-nums; }
 .otp-form .linkish, .auth-switch .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--brand, #0B6E9E); font-weight: 600; cursor: pointer; }
 @media (max-width: 420px) { .otp-boxes { gap: 6px; } .otp-box { width: 42px; height: 42px; font-size: 1.15rem; } }
+
+/* "View" caption before the grid / list switch, and a pulse when the home page sends visitors to it */
+.view-caption { color: rgba(255, 255, 255, .9); font-weight: 600; font-size: .9rem; margin-right: 6px; }
+.view-toggle.pulse { animation: view-pulse 1.3s ease-in-out 2; }
+@keyframes view-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .0); } 50% { box-shadow: 0 0 0 6px rgba(255, 255, 255, .45); } }
+@media (max-width: 640px) { .view-caption { display: none; } }

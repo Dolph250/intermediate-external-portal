@@ -61,7 +61,7 @@ export default function AboutPage() {
       </section>
 
       <section className="container about-block">
-        <h2 className="about-h">Who the portal is for</h2>
+        <h2 className="about-h">Who is the portal for?</h2>
         <div className="aud-grid">
           {AUDIENCES.map(([icon, h, p]) => (
             <div key={h} className="aud"><Icon name={icon} size={22} /><b>{h}</b><span>{p}</span></div>
