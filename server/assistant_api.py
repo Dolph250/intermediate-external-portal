@@ -364,6 +364,9 @@ def _schema_text(tables, engine):
         lines.append(f'TABLE {t["name"]}  -- {t["title"]}: {t["desc"]}')
         for c in cols:
             typ = "geometry" if any(g in c["type"] for g in GEOM_TYPES) else c["type"]
+            if engine == "files" and typ in ("text", "") and (_DATE_NAME.search(c["name"]) and
+                                                         any(w in (c.get("type") or "").lower() for w in ("date", "time", "text"))):
+                typ = "text (date 'YYYY-MM-DD HH:MM:SS' when it holds dates)"
             lines.append(f'  {c["name"]} {typ}' + (f'  -- {c["desc"]}' if c["desc"] else ""))
         if engine == "files":
             lines.append("  _lon real, _lat real  -- centre of the feature (WGS 84)")
@@ -479,6 +482,34 @@ def _sqlite_type(values):
     return "TEXT"
 
 
+_DATE_NAME = re.compile(r"(date|time|_dt$|^dt_|created|edited|updated|acq_|day$|timestamp)", re.I)
+
+
+def _date_columns(cols, feats):
+    """Columns holding dates as epoch milliseconds (how ArcGIS exports date fields): their name looks like
+    a date and their numbers fall between 1970 and 2100."""
+    out = set()
+    for c in cols:
+        if not _DATE_NAME.search(c):
+            continue
+        vals = [(f.get("properties") or {}).get(c) for f in feats[:2000]]
+        nums = [v for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if nums and len(nums) >= 0.8 * len([v for v in vals if v not in (None, "")]) and \
+                all(0 <= v <= 4102444800000 for v in nums) and max(nums) > 1e11:
+            out.add(c)
+    return out
+
+
+def _iso(v):
+    """Epoch milliseconds -> 'YYYY-MM-DD HH:MM:SS' (UTC); anything else unchanged."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        try:
+            return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(v / 1000))
+        except (OverflowError, OSError, ValueError):
+            return None
+    return v
+
+
 def _sqlite_for(names):
     """An in-memory SQLite database holding the exported layers of these tables (cached)."""
     with _sq_lock:
@@ -508,7 +539,9 @@ def _sqlite_for(names):
             cols = []
             for f in feats[:500]:
                 cols += [k for k in (f.get("properties") or {}) if k not in cols and not k.startswith("_")]
-            types = {c: _sqlite_type([(f.get("properties") or {}).get(c) for f in feats[:2000]]) for c in cols}
+            dates = _date_columns(cols, feats)
+            types = {c: ("TEXT" if c in dates else _sqlite_type([(f.get("properties") or {}).get(c) for f in feats[:2000]]))
+                     for c in cols}
             conn.execute(f'DROP TABLE IF EXISTS "{name}"')
             conn.execute(f'CREATE TABLE "{name}" (' + ", ".join(
                 [f'"{c}" {types[c]}' for c in cols] +
@@ -519,7 +552,8 @@ def _sqlite_for(names):
                 pts = _coords(g)
                 lon = sum(x[0] for x in pts) / len(pts) if pts else None
                 lat = sum(x[1] for x in pts) / len(pts) if pts else None
-                vals = [p.get(c) if not isinstance(p.get(c), (dict, list)) else json.dumps(p.get(c)) for c in cols]
+                vals = [_iso(p.get(c)) if c in dates else
+                        (p.get(c) if not isinstance(p.get(c), (dict, list)) else json.dumps(p.get(c))) for c in cols]
                 rows.append(vals + [lon, lat, round(_length_km(g), 4), round(_area_km2(g), 6),
                                     json.dumps(g) if g else None])
             conn.executemany(f'INSERT INTO "{name}" VALUES ({", ".join("?" * (len(cols) + 5))})', rows)
@@ -687,6 +721,12 @@ SQL rules ({dialect}):
 {geo}
 - Charts: bar for categories, line for years or dates, pie for shares of a whole (small groups are merged
   into "Other" automatically, so still return all groups).
+- Dates and time series: today is {today}. The tables hold the data for every date they cover, including
+  recent months: NEVER answer that a period is outside your knowledge or training; write the query.
+  {dates}
+  For "from June 2026 to July 2026" filter the whole months (date >= '2026-06-01' AND date < '2026-08-01').
+  For "over time / per month / trend / as a chart" group by the period, order by it, and use a line chart
+  with the period as x (several series: one y column each). Return the rows even when only a few periods have data.
 
 Tables:
 {schema}
@@ -708,7 +748,12 @@ def _messages(question, image, history, tables, others, eng):
     sys_prompt = SYSTEM.format(
         dialect="PostgreSQL with PostGIS" if eng == "postgis" else "SQLite",
         like="ILIKE '%name%'" if eng == "postgis" else "LOWER(col) LIKE '%name%'",
-        geo=GEO[eng], schema=_schema_text(tables, eng), others=", ".join(others) or "-")
+        geo=GEO[eng], schema=_schema_text(tables, eng), others=", ".join(others) or "-",
+        today=time.strftime("%Y-%m-%d"),
+        dates=("Date columns are text 'YYYY-MM-DD HH:MM:SS' (UTC): month = substr(col, 1, 7), year = substr(col, 1, 4), "
+               "day = substr(col, 1, 10); compare with ISO strings." if eng == "files" else
+               "Date columns are timestamps: month = to_char(col, 'YYYY-MM'), year = extract(year from col); "
+               "compare with DATE 'YYYY-MM-DD'."))
     msgs = [{"role": "system", "content": sys_prompt}]
     for h in (history or [])[-4:]:
         if h.get("q"):
