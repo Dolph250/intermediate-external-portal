@@ -657,7 +657,9 @@ html[data-theme="dark"] .drow-map { color: #8FD8F6; }
 .filter-box button.active .theme-ic { color: var(--rsa-blue-dark); }
 
 /* "View more metadata" on the Overview, just above Known limitations */
-.more-meta-row { margin: 6px 0 14px; }
+.more-meta-row { margin: 6px 0 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.more-meta-btn.download-btn { background: var(--rsa-blue); color: #fff; }
+.more-meta-btn.download-btn:hover { background: #0B6FA4; border-color: #0B6FA4; }
 .more-meta-btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 1px solid var(--rsa-blue);
   border-radius: var(--radius-btn, 6px); background: #fff; color: var(--rsa-blue); font-weight: 600; cursor: pointer; }
 .more-meta-btn:hover { background: var(--rsa-blue); color: #fff; text-decoration: none; }

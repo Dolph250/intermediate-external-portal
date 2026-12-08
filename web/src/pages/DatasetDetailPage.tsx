@@ -40,6 +40,10 @@ export default function DatasetDetailPage() {
   const [params, setParams] = useSearchParams()
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab')
     : OLD_TABS[params.get('tab')] ? 'data' : 'overview'
+  const openDownload = () => {
+    setTab('data', 'download')
+    setTimeout(() => document.querySelector('.detail-tabs')?.scrollIntoView({ behavior: 'smooth' }), 150)
+  }
   const setTab = (k: string, view?: string) => setParams(k === 'overview' ? {} : { tab: k, ...(view ? { view } : {}) }, { replace: true })
   const [showMap, setShowMap] = useState(false)
   // the dataset as the server sent it, and the catalogue export it was combined with
@@ -142,7 +146,12 @@ export default function DatasetDetailPage() {
         </div>
 
         <DescriptionBlocks blocks={d.descriptionBlocks} fallback={d.description}>
-          <div className="more-meta-row"><MoreMetadataButton d={d} /></div>
+          <div className="more-meta-row">
+            <MoreMetadataButton d={d} />
+            {/* quick way to the files: opens Get data > Download (the tab itself stays below) */}
+            <button type="button" className="more-meta-btn download-btn" onClick={openDownload}>
+              <Icon name="download" size={16} /> Download</button>
+          </div>
         </DescriptionBlocks>
         {/* Sharing comes from the dataset's classification and Contact from its owner in the catalogue:
             a new owner or classification shows here at once, without editing the description */}
