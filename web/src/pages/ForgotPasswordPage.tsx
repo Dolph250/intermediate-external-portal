@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import InputIcon from '../components/InputIcon'
 import AuthLayout from './AuthLayout'
 import { forgotPassword } from '../services/api'
+import Button, { buttonClass } from '../components/ui/Button'
 
 // Step 1 of a password reset: the visitor gives the email they signed up with and gets
 // a link by email. The answer is the same whether or not the account exists.
@@ -27,15 +28,15 @@ export default function ForgotPasswordPage() {
         <div className="form">
           <p className="alert success">{done.message} Open it within {done.minutes || 60} minutes.
             If it doesn’t arrive, check your spam folder.</p>
-          <Link to="/signin" className="btn btn-primary btn-block">Back to sign in</Link>
-          <button type="button" className="btn btn-outline btn-block" onClick={() => setDone(null)}>Send it again</button>
+          <Link to="/signin" className={buttonClass({ variant: 'primary', block: true })}>Back to sign in</Link>
+          <Button type="button" variant="outline" block onClick={() => setDone(null)}>Send it again</Button>
         </div>
       ) : (
         <form className="form" onSubmit={submit} noValidate>
           <label>Email<InputIcon icon="mail" type="email" autoComplete="email" required autoFocus value={email}
                              onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
           {err && <p className="alert error">{err}</p>}
-          <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
+          <Button variant="primary" block disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</Button>
         </form>
       )}
       <p className="auth-switch">Remembered it? <Link to="/signin">Back to sign in</Link></p>

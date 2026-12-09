@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from './Icon'
 import { fmtDate } from '../services/format'
+import Button from './ui/Button'
 
 // The dataset page's Column metadata tab, and the "View more metadata" button (on the Overview).
 //  - "View more metadata": ONLY the table-level custom properties from the catalogue (the 27 public
@@ -271,10 +272,10 @@ function ColumnModal({ cols, index, setIndex, onClose }: {
         )}
 
         <div className="col-nav">
-          <button type="button" className="btn btn-outline" disabled={index === 0} onClick={() => setIndex(index - 1)}>
-            <Icon name="back" size={16} /> {index > 0 ? cols[index - 1].name : 'Previous'}</button>
-          <button type="button" className="btn btn-outline" disabled={index === cols.length - 1} onClick={() => setIndex(index + 1)}>
-            {index < cols.length - 1 ? cols[index + 1].name : 'Next'} <Icon name="arrow" size={16} /></button>
+          <Button type="button" variant="outline" disabled={index === 0} onClick={() => setIndex(index - 1)}>
+            <Icon name="back" size={16} /> {index > 0 ? cols[index - 1].name : 'Previous'}</Button>
+          <Button type="button" variant="outline" disabled={index === cols.length - 1} onClick={() => setIndex(index + 1)}>
+            {index < cols.length - 1 ? cols[index + 1].name : 'Next'} <Icon name="arrow" size={16} /></Button>
         </div>
       </div>
     </Modal>

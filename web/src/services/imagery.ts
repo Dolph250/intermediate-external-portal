@@ -2,8 +2,7 @@
 // notebook download the GeoTIFF instead (access_api.py: /data/<fqn>/download/geotiff, a zip with
 // the .tif, <name>_metadata.json and README.md). Same file in the GeoHub catalogue and the
 // public data portal.
-
-export type DataKind = 'raster' | 'vector' | 'table'
+import type { DataKind } from '../types/catalogue'
 
 const kinds = new Map<string, Promise<DataKind>>()
 // vector / table / raster, from access_api.py /data/<fqn>/formats (needs the token)

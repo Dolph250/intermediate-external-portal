@@ -1,7 +1,8 @@
 // "Ask the data" (assistant_api.py)
 import { api } from '../api'
-import type { Args } from '../types'
+
 import { assistantReq } from '../requests'
+import type { Args } from '../../types/api'
 
 export const assistantApi = api.injectEndpoints({
   endpoints: (b) => ({

@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import BrandMark from '../components/BrandMark'
 import Icon from '../components/Icon'
 import { TermsModal } from '../components/TermsOfUse'
+import Button from '../components/ui/Button'
 
 // Sign-in / sign-up: a blue RSA panel on the left (logo without a tile, what the account gives you),
 // the form on a plain page on the right. Below 900 px the panel is hidden and the logo sits above
@@ -32,7 +33,7 @@ export default function AuthLayout({ title, subtitle, children }: { title?: any;
         </div>
       </aside>
       <section className="auth-main">
-        <button type="button" className="btn btn-outline auth-back" onClick={back}><Icon name="back" size={16} /> Back</button>
+        <Button type="button" variant="outline" className="auth-back" onClick={back}><Icon name="back" size={16} /> Back</Button>
         <div className="auth-card">
           <div className="auth-card-brand"><BrandMark /></div>
           <h1>{title}</h1>

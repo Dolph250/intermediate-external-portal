@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import Icon from './Icon'
+import { buttonClass } from './ui/Button'
 
 export default function AccountMenu() {
   const { user, signOut } = useAuth()
@@ -20,7 +21,7 @@ export default function AccountMenu() {
     return (
       // One button: the sign-in page links to "Create an account" for new visitors.
       <div className="auth-buttons">
-        <Link to="/signin" className="btn btn-primary"><Icon name="login" size={16} /> Sign in</Link>
+        <Link to="/signin" className={buttonClass({ variant: 'primary' })}><Icon name="login" size={16} /> Sign in</Link>
       </div>
     )
   }

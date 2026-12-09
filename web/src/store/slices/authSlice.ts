@@ -2,10 +2,9 @@
 // the visitor's details are reloaded from GET /auth/me. Read with useAuth() (context/AuthContext.tsx),
 // which also offers signIn / signUp / signOut.
 import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { User } from '../types'
 
-export interface AuthState { user: User | null; ready: boolean }
 import { getMe, getToken, setToken } from '../../services/api'
+import type { User, AuthState } from '../../types/catalogue'
 
 export const refreshUser = createAsyncThunk<User | null>('auth/refresh', async () => {
   if (!getToken()) return null

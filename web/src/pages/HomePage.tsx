@@ -6,10 +6,12 @@ import RequestDataButton from '../components/RequestData'
 import { Skel } from '../components/Skeleton'
 import { useCatalogue } from '../context/CatalogueContext'
 import { useAuth } from '../context/AuthContext'
-import { THEMES, themeKey, HERO_IMAGE } from '../data/themes'
+import { THEMES, HERO_IMAGE } from '../constants/themes'
+import { themeKey } from '../utils/themes'
 import useReveal from '../hooks/useReveal'
 import MapModal from '../components/MapModalLazy'
 import { datasetPath } from '../services/format'
+import { buttonClass } from '../components/ui/Button'
 
 const SLIDES = `${import.meta.env.BASE_URL}slides`
 
@@ -70,8 +72,8 @@ export default function HomePage() {
             Whether you are an urban planner, an environmental researcher, a policymaker or a business developer,
             the platform gives you the geospatial information that supports informed decision-making.</p>
           <div className="lux-actions lux-rise" style={{ animationDelay: '.6s' }}>
-            <Link to="/datasets" className="btn btn-primary btn-lg"><Icon name="compass" size={18} /> Explore datasets</Link>
-            <a href="#about-portal" className="btn btn-ghost btn-lg"><Icon name="info" size={18} /> About the portal</a>
+            <Link to="/datasets" className={buttonClass({ variant: 'primary', size: 'lg' })}><Icon name="compass" size={18} /> Explore datasets</Link>
+            <a href="#about-portal" className={buttonClass({ variant: 'ghost', size: 'lg' })}><Icon name="info" size={18} /> About the portal</a>
           </div>
         </div>
         <a href="#about-portal" className="lux-scroll-wrap" aria-label="About the portal: scroll down">
@@ -116,8 +118,8 @@ export default function HomePage() {
             Jupyter or Excel with a free account. Datasets that are not published yet stay with the institutions
             that hold them, and you can ask for them through the portal.</p>
           <div className="lux-intro-actions">
-            <Link to="/about" className="btn btn-outline"><Icon name="info" size={16} /> More about the portal</Link>
-            <RequestDataButton className="btn btn-primary" openKey="intro"><Icon name="send" size={16} /> Request a dataset</RequestDataButton>
+            <Link to="/about" className={buttonClass({ variant: 'outline' })}><Icon name="info" size={16} /> More about the portal</Link>
+            <RequestDataButton className={buttonClass({ variant: 'primary' })} openKey="intro"><Icon name="send" size={16} /> Request a dataset</RequestDataButton>
           </div>
         </div>
       </section>
@@ -178,7 +180,7 @@ export default function HomePage() {
             <p>Not every dataset held by the Rwanda Space Agency and partner institutions is published on the
               portal yet. Tell us what you need and why; the data owner reviews your request and you are
               informed by email.</p>
-            <RequestDataButton className="btn btn-light btn-lg" openKey="home"><Icon name="send" size={18} /> Request a dataset</RequestDataButton>
+            <RequestDataButton className={buttonClass({ variant: 'light', size: 'lg' })} openKey="home"><Icon name="send" size={18} /> Request a dataset</RequestDataButton>
           </div>
           <ol className="lux-request-steps" data-reveal style={{ transitionDelay: '150ms' }}>
             <li><Icon name="send" size={20} /><div><b>Describe the data</b><span>The dataset, area, period and purpose.</span></div></li>
@@ -195,8 +197,8 @@ export default function HomePage() {
           <p>Find authoritative datasets from many sectors and institutions: search, filter, see them on a map and
             download what you need.{user ? '' : ' A free account lets you use them from Python, R, Jupyter or Excel.'}</p>
           <div className="lux-actions">
-            <Link to="/datasets" className="btn btn-light btn-lg"><Icon name="compass" size={18} /> Explore datasets</Link>
-            {!user && <Link to="/signup" className="btn btn-ghost btn-lg"><Icon name="useradd" size={18} /> Create a free account</Link>}
+            <Link to="/datasets" className={buttonClass({ variant: 'light', size: 'lg' })}><Icon name="compass" size={18} /> Explore datasets</Link>
+            {!user && <Link to="/signup" className={buttonClass({ variant: 'ghost', size: 'lg' })}><Icon name="useradd" size={18} /> Create a free account</Link>}
           </div>
         </div>
         <ul className="lux-cta-points">

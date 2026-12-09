@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
 import RequestDataButton from './RequestData'
-import { HERO_IMAGE, themeOf } from '../data/themes'
+import { HERO_IMAGE } from '../constants/themes'
+import { themeOf } from '../utils/themes'
 import { datasetPath, fmtNumber } from '../services/format'
+import { buttonClass } from './ui/Button'
 
 // Full-width slides that move up/down with dots on the right (like the Wheels Gaming home page).
 // Slide 1 introduces the portal; the others feature the most viewed dataset of each theme.
@@ -55,9 +57,9 @@ export default function HeroSlider({ datasets = [], stats }: { datasets?: any; s
                     <p>Rwanda's national platform for sharing geospatial data: datasets from many sectors and
                        institutions in one searchable place, to support informed decision-making.</p>
                     <div className="hero-actions">
-                      <Link to="/datasets" className="btn btn-light">Explore datasets <Icon name="arrow" size={16} /></Link>
-                      <RequestDataButton className="btn btn-light" openKey="home" />
-                      <Link to="/about" className="btn btn-ghost">Learn more</Link>
+                      <Link to="/datasets" className={buttonClass({ variant: 'light' })}>Explore datasets <Icon name="arrow" size={16} /></Link>
+                      <RequestDataButton className={buttonClass({ variant: 'light' })} openKey="home" />
+                      <Link to="/about" className={buttonClass({ variant: 'ghost' })}>Learn more</Link>
                     </div>
                     {stats && <p className="hero-meta"><Icon name="layers" size={15} /> {fmtNumber(stats.datasets)} datasets ·
                       {' '}{fmtNumber(stats.themes)} themes · {fmtNumber(stats.downloads)} downloads</p>}
@@ -71,8 +73,8 @@ export default function HeroSlider({ datasets = [], stats }: { datasets?: any; s
                     <p className="hero-meta"><Icon name="eye" size={15} /> {fmtNumber(s.views)} views
                       <span className="dot">·</span><Icon name="download" size={15} /> {fmtNumber(s.downloads)} downloads</p>
                     <div className="hero-actions">
-                      <Link to={datasetPath(s.fqn)} className="btn btn-light">View dataset <Icon name="arrow" size={16} /></Link>
-                      <RequestDataButton className="btn btn-light" openKey={`slide-${n}`} />
+                      <Link to={datasetPath(s.fqn)} className={buttonClass({ variant: 'light' })}>View dataset <Icon name="arrow" size={16} /></Link>
+                      <RequestDataButton className={buttonClass({ variant: 'light' })} openKey={`slide-${n}`} />
                     </div>
                   </>
                 )}

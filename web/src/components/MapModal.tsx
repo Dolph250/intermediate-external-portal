@@ -6,13 +6,13 @@ import { SkelMap } from './Skeleton'
 import { getMapGeojson, rasterUrl, geoInfoUrl, geoTileTemplate, geoImageUrl } from '../services/api'
 import { secureFetch } from '../store/baseQuery'
 import { datasetKind } from './getdata/zipDownload'
-import { themeOf } from '../data/themes'
+import { themeOf } from '../utils/themes'
 import { cleanGeojson } from './cleanGeojson'
 import FastFeatures from './FastFeatures'
+import { esriTiles } from '../constants/links'
 import { loadMapPages, MAX_FEATURES } from '../services/mapPages'
 
 // The same four basemaps, switched the same way, as the map window of the internal catalogue.
-const esriTiles = (service: string) => `https://server.arcgisonline.com/ArcGIS/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`
 const BASEMAPS = {
   Satellite: { url: esriTiles('World_Imagery'), attribution: 'Imagery © Esri, Maxar, Earthstar Geographics', maxZoom: 19,
     // Esri imagery carries no place names, so labels go on top of it

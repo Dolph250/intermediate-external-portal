@@ -2,9 +2,10 @@
 // dataset they were given access to opens even when it is not published on the portal. Hooks for components, e.g.
 //   const { data, isLoading } = catalogueApi.useGetDatasetQuery([fqn])
 import { api } from '../api'
-import type { Args } from '../types'
+
 import { publicReq } from '../requests'
 import { enc } from '../../config/services'
+import type { Args } from '../../types/api'
 
 export const catalogueApi = api.injectEndpoints({
   endpoints: (b) => ({

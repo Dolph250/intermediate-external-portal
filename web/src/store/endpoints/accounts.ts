@@ -1,7 +1,8 @@
 // Visitor accounts (public_api.py /auth/*). The signed-in visitor lives in state.auth.
 import { api } from '../api'
-import type { Args } from '../types'
+
 import { publicReq } from '../requests'
+import type { Args } from '../../types/api'
 
 export const accountsApi = api.injectEndpoints({
   endpoints: (b) => ({

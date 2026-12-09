@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import Icon from './Icon'
 import CardMenu from './CardMenu'
-import { themeOf } from '../data/themes'
+import { themeOf } from '../utils/themes'
 import { datasetPath, fmtDate, fmtNumber, copyText } from '../services/format'
 
 // A short teaser for the picture: whole words, at most `max` of them, so the text never fills the photo.

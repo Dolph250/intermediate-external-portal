@@ -46,22 +46,7 @@ code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-siz
 .container { width: min(1240px, 100% - 40px); margin-inline: auto; }
 .page { padding: 34px 0 60px; }
 
-/* ===== buttons ===== */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 18px; border-radius: var(--radius-btn);
-  border: 1.5px solid transparent; font: inherit; font-weight: 650; font-size: .95rem; cursor: pointer; text-decoration: none !important;
-  transition: transform .12s, box-shadow .2s, background .2s, color .2s; background: var(--surface-2); color: var(--ink); white-space: nowrap; }
-.btn:hover { transform: none; }
-.btn:disabled { opacity: .6; cursor: default; transform: none; }
-.btn-primary { background: var(--rsa-blue-dark); border-color: var(--rsa-blue-dark); color: #fff; }
-.btn-primary:hover { background: #00658C; border-color: #00658C; }
-.btn-outline { border-color: var(--rsa-blue); color: var(--rsa-blue); background: transparent; }
-.btn-light { background: #fff; color: var(--rsa-blue-dark); border-color: #fff; }
-.btn-light:hover { background: #EAF6FC; }
-.btn-ghost { border-color: rgba(255, 255, 255, .8); color: #fff; background: transparent; }
-.btn-ghost:hover { background: rgba(255, 255, 255, .12); }
-.btn-outline:hover { background: rgba(0, 121, 168, .08); }
-.btn-sm { padding: 5px 11px; font-size: .82rem; font-weight: 600; }
-.btn-block { width: 100%; }
+/* ===== buttons: see src/components/ui/Button.tsx (Tailwind) ===== */
 .icon-btn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .icon-btn:hover { border-color: var(--rsa-blue); color: var(--rsa-blue); }

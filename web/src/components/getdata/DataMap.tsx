@@ -6,9 +6,12 @@ import Icon from '../Icon'
 import { geoImageUrl, geoInfoUrl, geoTileTemplate, getMapLayer, getSample, rasterUrl } from '../../services/api'
 import { secureFetch } from '../../store/baseQuery'
 import { datasetKind } from './zipDownload'
-import type { RasterSource, RasterStyle, Rendered } from './gis'
+
 import { cleanGeojson } from '../cleanGeojson'
 import { loadMapPages, MAX_FEATURES } from '../../services/mapPages'
+import type { RasterSource, RasterStyle, Rendered } from '../../types/gis'
+import { esriTiles } from '../../constants/links'
+import Button from '../ui/Button'
 
 // The "Visualize" sub-tab: a small GIS viewer, organised like ArcGIS Pro's map + Contents pane.
 //   - vector datasets: their features (or points from latitude/longitude columns of the sample)
@@ -26,16 +29,16 @@ const loadGis = () => import('./gis')
 const BASEMAPS = {
   imagery: {
     label: 'Esri World Imagery',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    url: esriTiles('World_Imagery'),
     options: { maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community' },
   },
   osm: {
     label: 'Esri Streets',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    url: esriTiles('World_Street_Map'),
     options: { maxZoom: 19, attribution: 'Esri, HERE, Garmin, USGS, NGA, EPA, USDA, NPS' },
   },
 }
-const LABELS = 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
+const LABELS = esriTiles('Reference/World_Boundaries_and_Places')
 const RWANDA: L.LatLngBoundsExpression = [[-2.84, 28.86], [-1.05, 30.9]]
 const STORE = 'rsa-portal-basemap'
 
@@ -414,7 +417,7 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
         {basemap === 'imagery' && (
           <label className="check-line small"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> Place names and boundaries</label>
         )}
-        <button type="button" className="btn btn-sm btn-outline" onClick={() => fitTo()}>{layers.length ? 'Zoom to data' : 'Zoom to Rwanda'}</button>
+        <Button type="button" variant="outline" size="sm" onClick={() => fitTo()}>{layers.length ? 'Zoom to data' : 'Zoom to Rwanda'}</Button>
       </div>
 
       <div className="gis-layout">

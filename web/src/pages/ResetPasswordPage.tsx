@@ -5,6 +5,7 @@ import PasswordInput from '../components/PasswordInput'
 import { passwordIsValid } from './SignUpPage'
 import { checkResetLink, resetPassword } from '../services/api'
 import { useAuth } from '../context/AuthContext'
+import Button, { buttonClass } from '../components/ui/Button'
 
 // Step 2: opened from the email link (?token=...). The link is checked first. After
 // saving, any sign-in kept in this browser is cleared and the visitor lands on an empty
@@ -41,7 +42,7 @@ export default function ResetPasswordPage() {
     return (
       <AuthLayout title="This link no longer works" subtitle="Reset links work once, for 60 minutes.">
         <p className="alert error">The link has expired or was already used.</p>
-        <Link to="/forgot-password" className="btn btn-primary btn-block">Send me a new link</Link>
+        <Link to="/forgot-password" className={buttonClass({ variant: 'primary', block: true })}>Send me a new link</Link>
         <p className="auth-switch"><Link to="/signin">Back to sign in</Link></p>
       </AuthLayout>
     )
@@ -55,7 +56,7 @@ export default function ResetPasswordPage() {
         <label>Confirm new password<PasswordInput autoComplete="new-password" value={f.confirm}
                onChange={(e) => setF({ ...f, confirm: e.target.value })} /></label>
         {err && <p className="alert error">{err}</p>}
-        <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</button>
+        <Button variant="primary" block disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</Button>
       </form>
       <p className="auth-switch"><Link to="/signin">Back to sign in</Link></p>
     </AuthLayout>

@@ -7,41 +7,9 @@
 // for raster datasets, so the rest of the portal does not carry geotiff.js / proj4.
 import { fromArrayBuffer, fromBlob } from 'geotiff'
 import proj4 from 'proj4'
+import type { BandStats, RasterSource, RasterStyle, Rendered, BandArray } from '../../types/gis'
 
-type Arr = ArrayLike<number>
-
-export interface BandStats { min: number; max: number; lo: number; hi: number; unique: number[] | null }
-export interface RasterSource {
-  name: string
-  width: number; height: number              // size of the pixels held here (may be an overview)
-  fullWidth: number; fullHeight: number      // size of the original image
-  bands: Arr[]
-  bandNames: string[]
-  noData: number | null
-  bbox: number[]                             // [minX, minY, maxX, maxY] in the image's own CRS
-  crsLabel: string
-  toLonLat: (x: number, y: number) => number[]
-  fromLonLat: (lon: number, lat: number) => number[]
-  stats: BandStats[]
-  palette: Map<number, number[]> | null      // colour table stored in the GeoTIFF (paletted images)
-  pixelType: string
-}
-export type RenderMode = 'rgb' | 'single' | 'unique'
-export interface RasterStyle {
-  mode: RenderMode
-  rgb: number[]          // band indexes (0-based) for red, green, blue
-  band: number           // band index for single / unique
-  ramp: string
-  stretch: 'percent' | 'minmax'
-  hideZero: boolean
-}
-export interface Rendered {
-  url: string
-  bounds: [[number, number], [number, number]]   // [[south, west], [north, east]]
-  legend: { kind: 'ramp'; colors: string; lo: number; hi: number }
-    | { kind: 'classes'; items: { value: number; color: string }[] }
-    | { kind: 'rgb'; bands: string[] }
-}
+type Arr = BandArray
 
 // ------------------------------------------------------------------ coordinate systems
 const KNOWN: Record<number, string> = {

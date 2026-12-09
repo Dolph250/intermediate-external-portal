@@ -1,0 +1,30 @@
+/* Tailwind CSS. Its reset (preflight) is left out on purpose: the portal's own base.css still
+   styles the page, and new or reworked components use Tailwind utilities. The colours, radii and
+   fonts below are the portal's existing CSS variables, so Tailwind and the old CSS always match
+   (dark mode included, since the variables change with the theme). */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@source "../";
+
+@theme inline {
+  --color-rsa-blue: var(--rsa-blue);
+  --color-rsa-blue-dark: var(--rsa-blue-dark);
+  --color-rsa-blue-hover: #00658C;
+  --color-rsa-deep: var(--rsa-deep);
+  --color-rsa-light: var(--rsa-light);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --radius-btn: var(--radius-btn);
+  --radius-card: var(--radius);
+  --radius-card-lg: var(--radius-lg);
+  --font-read: var(--font-read);
+}

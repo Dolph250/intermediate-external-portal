@@ -5,6 +5,7 @@ import AuthLayout from './AuthLayout'
 import PasswordInput from '../components/PasswordInput'
 import Icon from '../components/Icon'
 import { useAuth } from '../context/AuthContext'
+import Button from '../components/ui/Button'
 
 export default function SignInPage() {
   const { signIn } = useAuth()
@@ -29,7 +30,7 @@ export default function SignInPage() {
         <label>Password<PasswordInput autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
         <p className="auth-forgot"><Link to={`/forgot-password${f.email ? `?email=${encodeURIComponent(f.email)}` : ''}`}>Forgot password?</Link></p>
         {err && <p className="alert error">{err}</p>}
-        <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Signing in…' : <><Icon name="login" size={17} /> Sign in</>}</button>
+        <Button variant="primary" block disabled={busy}>{busy ? 'Signing in…' : <><Icon name="login" size={17} /> Sign in</>}</Button>
       </form>
       <p className="auth-switch">No account yet? <Link to={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}>Create one</Link></p>
     </AuthLayout>

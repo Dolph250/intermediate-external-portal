@@ -6,6 +6,7 @@ import {
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import './askdata.css'
+import { esriTiles } from '../constants/links'
 import { cleanGeojson } from './cleanGeojson'
 
 // GeoHub AI Assistant ("Ask the data") chat, shared by the GeoHub portal and the public data portal.
@@ -155,7 +156,7 @@ function MiniMap({ geojson, big }: { geojson?: any; big?: any; children?: any })
   useEffect(() => {
     if (!geojson?.features?.length || !box.current) return
     const map = L.map(box.current, { zoomControl: true, attributionControl: true, preferCanvas: true })
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    L.tileLayer(esriTiles('World_Street_Map'),
       { maxZoom: 19, attribution: '&copy; Esri' }).addTo(map)
     const layer = L.geoJSON(cleanGeojson(geojson) as any, {
       style: { color: '#009DD7', weight: 2.5, fillOpacity: .25 },

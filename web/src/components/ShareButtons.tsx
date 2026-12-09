@@ -3,6 +3,7 @@ import { copyText } from '../services/format'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Icon from './Icon'
 import { countShare } from '../services/api'
+import { shareLinks } from '../constants/links'
 import { useAuth } from '../context/AuthContext'
 
 // Share a dataset page. Every share is counted (Shares figure on the page).
@@ -21,13 +22,7 @@ export default function ShareButtons({ fqn, title, onShared }: { fqn?: any; titl
   }
   const url = window.location.href
   const text = `${title} - Rwanda Space Agency Geospatial Data Portal`
-  const links = {
-    linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
-    x: `https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
-    facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,
-    whatsapp: `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`,
-    email: `mailto:?subject=${encodeURIComponent(text)}&body=${encodeURIComponent(url)}`,
-  }
+  const links = shareLinks(url, text)
   const track = (platform) => countShare(fqn, platform).then((r) => onShared?.(r.shares)).catch(() => {})
   const share = (platform) => (e) => { if (!requireSignIn(e)) track(platform) }
   const copy = (e) => {

@@ -6,6 +6,7 @@ import { datasetKind } from './zipDownload'
 import { getDataRows, getMapLayer, getMyAccess, getSample } from '../../services/api'
 import { SkelTable } from '../Skeleton'
 import { accessFor } from '../../services/myAccess'
+import Button, { buttonClass } from '../ui/Button'
 
 // Preview sub-tab: the first rows of the dataset in the formats it is delivered in (a table,
 // CSV, JSON, and GeoJSON for spatial layers), so people can judge it before downloading.
@@ -186,7 +187,7 @@ export default function DataPreview({ d }: { d?: any; children?: any }) {
       ) : (
         <div className="codebox preview-code">
           <pre>{asText()}</pre>
-          <button className="btn btn-sm" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={15} /> {copied ? 'Copied' : 'Copy'}</button>
+          <Button size="sm" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={15} /> {copied ? 'Copied' : 'Copy'}</Button>
         </div>
       )}
 
@@ -196,7 +197,7 @@ export default function DataPreview({ d }: { d?: any; children?: any }) {
       {geo === false && <p className="muted small">This dataset has no geometry, so it is delivered as a table (CSV or JSON).</p>}
 
       <div className="preview-foot">
-        <Link className="btn btn-primary" to={toDownload}><Icon name="download" size={17} /> Download full dataset</Link>
+        <Link className={buttonClass({ variant: 'primary' })} to={toDownload}><Icon name="download" size={17} /> Download full dataset</Link>
       </div>
     </div>
   )

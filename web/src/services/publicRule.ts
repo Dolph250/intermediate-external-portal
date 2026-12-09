@@ -8,11 +8,7 @@
 //            still runs an older public_api.py that sends no custom properties.
 // Source 3 - no snapshot: a dataset is shown when it carries a Public classification tag
 //            ("Data Classification.Public", "RSA_Access.Public"); the tags come with every row.
-export type SnapProp = { key: string; label: string; value: string; group?: string; hint?: string | null }
-export type SnapTerm = { name: string; fqn?: string; description?: string }
-export type SnapDataset = { title?: string; classification?: string; properties: SnapProp[]; glossary?: SnapTerm[];
-  columns: Record<string, { tags?: string[]; glossary?: SnapTerm[]; properties?: SnapProp[] }> }
-export type Snapshot = { generatedAt?: string; datasets: Record<string, SnapDataset> }
+import type { Snapshot } from '../types/catalogue'
 
 let pending: Promise<Snapshot | null> | null = null
 let loadedAt = 0

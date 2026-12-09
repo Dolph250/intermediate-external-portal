@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import Icon from './Icon'
 import BrandMark from './BrandMark'
+import { RSA_SOCIAL } from '../constants/links'
 import { TermsModal } from './TermsOfUse'
 
 export default function Footer() {
@@ -22,10 +23,10 @@ export default function Footer() {
           <p>Empowering Rwanda through innovative space technology, geospatial data and satellite
              solutions for sustainable development and national progress.</p>
           <div className="socials">
-            <a href="https://x.com/RwandaSpace" target="_blank" rel="noreferrer" aria-label="X"><Icon name="x" size={20} /></a>
-            <a href="https://www.instagram.com/rwandaspaceagency" target="_blank" rel="noreferrer" aria-label="Instagram"><Icon name="instagram" size={22} /></a>
-            <a href="https://www.youtube.com/@rwandaspaceagency" target="_blank" rel="noreferrer" aria-label="YouTube"><Icon name="youtube" size={22} /></a>
-            <a href="https://www.linkedin.com/company/rwanda-space-agency" target="_blank" rel="noreferrer" aria-label="LinkedIn"><Icon name="linkedin" size={22} /></a>
+            <a href={RSA_SOCIAL.x} target="_blank" rel="noreferrer" aria-label="X"><Icon name="x" size={20} /></a>
+            <a href={RSA_SOCIAL.instagram} target="_blank" rel="noreferrer" aria-label="Instagram"><Icon name="instagram" size={22} /></a>
+            <a href={RSA_SOCIAL.youtube} target="_blank" rel="noreferrer" aria-label="YouTube"><Icon name="youtube" size={22} /></a>
+            <a href={RSA_SOCIAL.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn"><Icon name="linkedin" size={22} /></a>
           </div>
         </div>
         <div><h4 className="u-yellow">Quick links</h4>

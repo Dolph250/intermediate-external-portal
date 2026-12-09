@@ -9,8 +9,9 @@
 import { createApi } from '@reduxjs/toolkit/query/react'
 import type { EnhancedStore } from '@reduxjs/toolkit'
 import { hardenedBaseQuery } from './baseQuery'
-import type { HttpError, Req } from './types'
+
 import { getToken } from '../config/services'
+import type { HttpError, Req } from '../types/api'
 
 export const api = createApi({
   reducerPath: 'api',

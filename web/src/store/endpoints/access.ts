@@ -1,7 +1,8 @@
 // Data access: requests, my approved access, and the first rows of an approved dataset.
 import { api } from '../api'
-import type { Args } from '../types'
+
 import { dataRowsReq, publicReq } from '../requests'
+import type { Args } from '../../types/api'
 
 export const accessApi = api.injectEndpoints({
   endpoints: (b) => ({

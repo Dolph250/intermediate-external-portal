@@ -40,6 +40,19 @@ rsa_public_portal/
 
 Current screens are in [docs/screenshots](docs/screenshots/README.md) (file names and what each shows). Add a new picture there with the listed name; nothing else to change.
 
+## Code layout (web/src)
+
+| Folder | What goes there |
+| --- | --- |
+| `components/ui/` | Shared UI building blocks, styled with Tailwind. `Button` takes `variant` (`default`, `primary`, `outline`, `light`, `ghost`), `size` (`sm`, `md`, `lg`) and `block`; links that must look like a button use `buttonClass({ ... })`. |
+| `components/`, `pages/` | Feature components and pages. Keep each file under about 400 lines; split larger ones into focused components. |
+| `types/` | Shared TypeScript types (`api.ts`, `catalogue.ts`, `gis.ts`, `ui.ts`); import from `../types`. |
+| `constants/` | Fixed data and templates (themes, code snippets). |
+| `utils/` | Small pure helpers (e.g. `themeOf`, `themeKey`). |
+| `config/services.ts` | Every service address, read from the `.env` file. No URLs anywhere else. |
+| `store/`, `services/` | Redux store and API calls; helpers that talk to the services. |
+| `styles/` | `tailwind.css` (Tailwind, using the portal's colour variables) and the existing CSS, which is replaced by Tailwind component by component. |
+
 ## State and API calls
 
 All global state (signed-in visitor, catalogue, theme) and every request to the servers go through

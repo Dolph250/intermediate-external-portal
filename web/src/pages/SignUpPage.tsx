@@ -8,6 +8,7 @@ import InputIcon from '../components/InputIcon'
 import { useAuth } from '../context/AuthContext'
 import { resendSignupCode } from '../services/api'
 import { TermsModal } from '../components/TermsOfUse'
+import Button from '../components/ui/Button'
 
 export const passwordIsValid = (p) =>
   p.length >= 8 && p.length <= 64 && /[A-Z]/.test(p) && /[a-z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p)
@@ -118,8 +119,8 @@ export default function SignUpPage() {
           </p>
           {note && <p className="alert success">{note}</p>}
           {err && <p className="alert error">{err}</p>}
-          <button className="btn btn-primary btn-block" disabled={busy || code.length !== pending.digits}>
-            {busy ? 'Checking…' : <><Icon name="useradd" size={17} /> Verify and create account</>}</button>
+          <Button variant="primary" block disabled={busy || code.length !== pending.digits}>
+            {busy ? 'Checking…' : <><Icon name="useradd" size={17} /> Verify and create account</>}</Button>
         </form>
         <p className="auth-switch">Wrong email? <button type="button" className="linkish"
           onClick={() => { setPending(null); setErr(null); setNote(null) }}>Go back and change it</button></p>
@@ -145,7 +146,7 @@ export default function SignUpPage() {
         <label className="check-line"><input type="checkbox" checked={f.terms} onChange={upd('terms')} />
           <span>I agree to the <a href="#terms" onClick={(e) => { e.preventDefault(); setShowTerms(true) }}>terms of use</a> and to RSA storing my contact details to process data requests.</span></label>
         {err && <p className="alert error">{err}</p>}
-        <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Sending the code…' : <><Icon name="mail" size={17} /> Continue: email me a code</>}</button>
+        <Button variant="primary" block disabled={busy}>{busy ? 'Sending the code…' : <><Icon name="mail" size={17} /> Continue: email me a code</>}</Button>
       </form>
       <p className="auth-switch">Already have an account? <Link to={next ? `/signin?next=${encodeURIComponent(next)}` : '/signin'}>Sign in</Link></p>
       {showTerms && createPortal(<TermsModal onClose={() => setShowTerms(false)}

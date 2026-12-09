@@ -12,7 +12,8 @@
 // The transport underneath is the browser's built-in fetch (as in every Redux Toolkit app).
 import type { BaseQueryFn } from '@reduxjs/toolkit/query'
 import { SERVICE_ORIGINS } from '../config/services'
-import type { ApiError, Req } from './types'
+import type { ApiError, Req } from '../types/api'
+
 
 const trusted = new Set<string>()
 const originOf = (u: string): string | null => { try { return new URL(u, location.href).origin } catch { return null } }

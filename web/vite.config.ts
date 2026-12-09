@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import net from 'node:net'
 import { spawn } from 'node:child_process'
 import type { Plugin } from 'vite'
@@ -58,7 +59,7 @@ export default defineConfig(async ({ mode, command }) => {
     }
   }
   return {
-    plugins: [react(), catalogueRefresh(Number(env.METADATA_REFRESH_SECONDS ?? process.env.METADATA_REFRESH_SECONDS ?? 60))],
+    plugins: [react(), tailwindcss(), catalogueRefresh(Number(env.METADATA_REFRESH_SECONDS ?? process.env.METADATA_REFRESH_SECONDS ?? 60))],
     base: env.VITE_BASE || '/',
     server: { port: 5180 },
   }

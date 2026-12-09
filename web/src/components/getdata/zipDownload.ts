@@ -1,7 +1,8 @@
 import { strToU8, zipSync } from 'fflate'
-import type { HttpError } from '../../store/types'
 import { downloadAsUrl, downloadUrl } from '../../services/api'
 import { secureFetch } from '../../store/baseQuery'
+import type { HttpError } from '../../types/api'
+import type { DownloadFormat, DownloadProgress } from '../../types/gis'
 
 // The "Download" sub-tab: the visitor picks a format in a drop-down and gets <name>_<format>.zip:
 //   <name>.<ext>            the data in the chosen format
@@ -67,7 +68,6 @@ function save(blob, fileName) {
 }
 
 // ---------------------------------------------------------------- formats
-export interface DownloadFormat { id: string; label: string; ext: string; about: string; available?: boolean; native?: boolean; reason?: string }
 export const FORMATS: Record<string, DownloadFormat> = {
   geojson: { id: 'geojson', label: 'GeoJSON', ext: 'geojson', about: 'Web maps, QGIS, ArcGIS Pro, geopandas. One file, WGS 84.' },
   shapefile: { id: 'shapefile', label: 'Shapefile', ext: 'shp', about: 'ESRI Shapefile (.shp .shx .dbf .prj). ArcGIS Pro, ArcMap, QGIS.' },
@@ -97,12 +97,7 @@ export function formatsFor(d): DownloadFormat[] {
   const native = kind === 'raster' ? 'geotiff' : kind === 'vector' ? 'geojson' : 'csv'
   return ok.map((k) => ({ ...FORMATS[k], available: true, native: k === native }))
 }
-
 // ---------------------------------------------------------------- the download
-// Progress of a download: 'preparing' while the server builds the file (size unknown yet),
-// then 'downloading' with bytes received / total.
-export interface DownloadProgress { phase: 'preparing' | 'downloading'; loaded?: number; total?: number }
-
 async function readWithProgress(r: Response, onProgress?: (p: DownloadProgress) => void): Promise<Blob> {
   const total = Number(r.headers.get('Content-Length')) || 0
   if (!onProgress || !r.body) return r.blob()

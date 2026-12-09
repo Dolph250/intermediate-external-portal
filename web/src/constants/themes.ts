@@ -23,7 +23,7 @@ export const THEMES = {
 }
 // Catalogue tag names however they are spelled (Theme.boundary, Theme.Social_Services, Theme.Minerals ...)
 // mapped onto the keys above, so a dataset never falls into "Other" because of a spelling.
-const ALIASES: Record<string, keyof typeof THEMES> = {
+export const THEME_ALIASES: Record<string, keyof typeof THEMES> = {
   electricity: 'Electricity', energy: 'Electricity', power: 'Electricity',
   telecom: 'Telecom', telecoms: 'Telecom', telecommunication: 'Telecom', telecommunications: 'Telecom', ict: 'Telecom',
   transport: 'Transport', transportation: 'Transport', roads: 'Transport', mobility: 'Transport',
@@ -41,7 +41,5 @@ const ALIASES: Record<string, keyof typeof THEMES> = {
   imagery: 'Imagery', image: 'Imagery', images: 'Imagery', satellite: 'Imagery', earthobservation: 'Imagery',
   other: 'Other', '': 'Other',
 }
-/** The THEMES key for a catalogue theme name; a theme not listed above keeps its own name. */
-export const themeKey = (name?: string) => ALIASES[String(name || '').toLowerCase().replace(/[^a-z]/g, '')] || name || 'Other'
-export const themeOf = (name?: string) => THEMES[themeKey(name)] || { ...THEMES.Other, label: String(name || 'Other').replace(/[_-]+/g, ' ') }
+
 export const HERO_IMAGE = `${BASE}slides/hero.jpg`

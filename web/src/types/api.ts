@@ -1,3 +1,5 @@
+// Request and error types of the API client (src/store).
+
 // Shared types for the store and the API helpers.
 
 /** One request, as built in requests.ts and sent by hardenedBaseQuery (baseQuery.ts). */
@@ -36,21 +38,6 @@ export interface HttpError extends Error {
 /** Arguments of an endpoint: the plain API functions pass theirs through as one array. */
 export type Args = any[]
 
-/** A signed-in visitor (GET /auth/me). */
-export interface User {
-  email: string
-  name?: string
-  firstName?: string
-  lastName?: string
-  organisation?: string
-  phone?: string
-  [key: string]: unknown
-}
+export interface PublicOpts { method?: string; body?: unknown; auth?: boolean }
 
-/** A published dataset as listed by GET /datasets (more fields come per dataset). */
-export interface Dataset {
-  fqn: string
-  name?: string
-  theme?: string
-  [key: string]: any
-}
+export interface AssistantOpts { method?: string; body?: unknown; ignoreDetail?: boolean; strictJson?: boolean }

@@ -1,10 +1,8 @@
 // How each service is called: address, headers and error wording. These only describe a
 // request; src/store/baseQuery.ts sends it.
 import { ACCESS_API, API, ASSISTANT, getToken } from '../config/services'
-import type { Req } from './types'
+import type { Req, PublicOpts, AssistantOpts } from '../types/api'
 
-export interface PublicOpts { method?: string; body?: unknown; auth?: boolean }
-export interface AssistantOpts { method?: string; body?: unknown; ignoreDetail?: boolean; strictJson?: boolean }
 
 const UNREACHABLE = 'The data portal could not be reached. Check your connection and try again.'
 

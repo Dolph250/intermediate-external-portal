@@ -2,14 +2,11 @@
 // The list is read again every minute and when the tab comes back (CatalogueProvider), so a
 // dataset unpublished in GeoHub leaves the home page and search on its own.
 import { createAsyncThunk, createSelector, createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { Dataset } from '../types'
 
-export interface CatalogueState { datasets: Dataset[]; stats: any; loading: boolean; error: string | null }
-/** quiet: refresh in the background without showing the loader */
-export type LoadOpts = { quiet?: boolean } | void
 import { getDatasets, getStats } from '../../services/api'
 import { isPublicDataset, loadSnapshot, statsFor } from '../../services/publicRule'
-import { themeKey } from '../../data/themes'
+import { themeKey } from '../../utils/themes'
+import type { Dataset, CatalogueState, LoadOpts } from '../../types/catalogue'
 
 export const loadCatalogue = createAsyncThunk<{ datasets: Dataset[]; stats: any }, LoadOpts>('catalogue/load', async () => {
   const [d, s, snap] = await Promise.all([getDatasets(), getStats().catch(() => null), loadSnapshot()])

@@ -4,8 +4,7 @@
 // sends only the columns the public may see. Servers without it: one answer from /map instead.
 import { API, getToken } from '../config/services'
 import { secureFetch } from '../store/baseQuery'
-
-export interface MapPage { features: any[]; fields?: string[]; numberMatched?: number | null; next?: string | null }
+import type { MapPage } from '../types/gis'
 
 const pageUrl = (fqn: string, after: string, limit: number) => {
   const s = getToken()

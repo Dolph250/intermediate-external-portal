@@ -1,10 +1,13 @@
 // GeoHub → JupyterLite starter notebook
 // Every Python cell lives INSIDE a JavaScript template string (backticks).
 
-// Same data-access API as the rest of the site (VITE_ACCESS_API); the live server otherwise.
-const ACCESS_BASE = (import.meta.env.VITE_ACCESS_API || 'https://parking.wheelsgaming.com/geohub/access').replace(/\/$/, '')
+import { ACCESS_API } from '../config/services'
+import { imageConnectionCell, imageNotebookCells } from './imagery'
+import type { DataKind } from '../types/catalogue'
+
+// Same data-access API as the rest of the site (VITE_ACCESS_API, see config/services.ts).
+const ACCESS_BASE = ACCESS_API
 const DATA_API = `${ACCESS_BASE}/data`
-import { imageConnectionCell, imageNotebookCells, type DataKind } from './imagery'
 export { ACCESS_BASE }
 
 const code = (source: string, geohub?: string) => ({

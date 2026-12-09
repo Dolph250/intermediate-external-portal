@@ -7,7 +7,7 @@ const f = 'web/src/pages/Access.jsx'
 let s = readFileSync(f, 'utf8')
 if (s.includes('req-source')) { console.log('Already applied.'); process.exit(0) }
 const at = s.indexOf('<b>{r.name}</b>')
-if (at < 0) { console.error('Could not find <b>{r.name}</b> in Access.jsx - send Claude this message.'); process.exit(1) }
+if (at < 0) { console.error('Could not find <b>{r.name}</b> in Access.jsx - send this message to the developer.'); process.exit(1) }
 s = s.replace('<b>{r.name}</b>',
   `<b>{r.name}</b>{' '}
                       <span className={\`req-source \${r.source === 'public' ? 'pub' : 'int'}\`}

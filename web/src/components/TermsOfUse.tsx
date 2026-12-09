@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import Icon from './Icon'
+import Button from './ui/Button'
 
 // The version shown to users and stored with each request when they tick "I accept".
 export const TERMS_VERSION = '2026-11'
@@ -56,8 +57,8 @@ export function TermsModal({ onClose, onAccept }: { onClose: () => void; onAccep
         <div className="terms terms-modal-body"><TermsContent /></div>
         <footer className="terms-modal-foot">
           <span className="muted small">Version {TERMS_VERSION} · also on the About page</span>
-          <button type="button" className="btn btn-outline" onClick={onClose}>Close</button>
-          {onAccept && <button type="button" className="btn btn-primary" onClick={() => { onAccept(); onClose() }}>I accept</button>}
+          <Button type="button" variant="outline" onClick={onClose}>Close</Button>
+          {onAccept && <Button type="button" variant="primary" onClick={() => { onAccept(); onClose() }}>I accept</Button>}
         </footer>
       </div>
     </div>

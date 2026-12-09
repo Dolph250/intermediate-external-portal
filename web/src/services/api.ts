@@ -10,7 +10,8 @@ import { accessApi } from '../store/endpoints/access'
 import { assistantApi } from '../store/endpoints/assistant'
 import { mapReq } from '../store/requests'
 import { ACCESS_API, API, getToken } from '../config/services'
-import type { User } from '../store/types'
+import type { User } from '../types/catalogue'
+
 
 export { API, ACCESS_API, ASSISTANT, CHAT_ENABLED, getToken, setToken } from '../config/services'
 

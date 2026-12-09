@@ -6,6 +6,7 @@ import Icon from './Icon'
 import { useAuth } from '../context/AuthContext'
 import { useCatalogue } from '../context/CatalogueContext'
 import { submitDataRequest } from '../services/api'
+import Button, { buttonClass } from './ui/Button'
 
 // "Request data" button + form.
 // Signed out: the button sends the visitor to sign in (or sign up) and brings them back
@@ -15,7 +16,7 @@ import { submitDataRequest } from '../services/api'
 // metadata.json for map layers). Revoking it disables the link and emails the requester.
 // preselect: attach that dataset to the request (dataset page only). openKey: which button
 // reopens after sign-in when several are on one page (the home slides); attaches nothing.
-export default function RequestDataButton({ className = 'btn btn-light', preselect, openKey, children }: { className?: any; preselect?: any; openKey?: any; children?: any }) {
+export default function RequestDataButton({ className = buttonClass({ variant: 'light' }), preselect, openKey, children }: { className?: any; preselect?: any; openKey?: any; children?: any }) {
   const { user, ready } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -117,7 +118,7 @@ function RequestDataModal({ preselect, asked = '', onClose }: { preselect?: any;
               : <>Your request is saved. (The receipt email could not be sent right now; nothing else is needed from you.)</>}</p>
             <p className="rq-asked">“{done.dataRequested}”</p>
             <p className="muted">Follow its status in <Link to="/profile?tab=access" onClick={onClose}>My data access</Link>.</p>
-            <button type="button" className="btn btn-primary" onClick={onClose}>Close</button>
+            <Button type="button" variant="primary" onClick={onClose}>Close</Button>
           </div>
         ) : (
           <form className="form modal-body" onSubmit={submit} noValidate>
@@ -156,8 +157,8 @@ function RequestDataModal({ preselect, asked = '', onClose }: { preselect?: any;
 
             {err && <p className="alert error">{err}</p>}
             <div className="modal-actions">
-              <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
-              <button className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Submit request'}</button>
+              <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+              <Button variant="primary" disabled={busy}>{busy ? 'Sending…' : 'Submit request'}</Button>
             </div>
           </form>
         )}

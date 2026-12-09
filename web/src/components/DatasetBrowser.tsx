@@ -5,8 +5,10 @@ import DatasetRow from './DatasetRow'
 import MapModal from './MapModalLazy'
 import Icon from './Icon'
 import { useCatalogue } from '../context/CatalogueContext'
-import { THEMES, themeKey, themeOf } from '../data/themes'
+import { THEMES } from '../constants/themes'
+import { themeKey, themeOf } from '../utils/themes'
 import { Skel, SkelCards } from './Skeleton'
+import Button from './ui/Button'
 
 const VIEW_KEY = 'gdp.view'
 const savedView = () => { try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid' } catch { return 'grid' } }
@@ -151,12 +153,12 @@ export default function DatasetBrowser({ pageSize = 0, title = 'Explore datasets
               )}
               {pageSize > 0 && remaining > 0 && (
                 <div className="load-more">
-                  <button type="button" className="btn btn-outline" onClick={loadMore}
+                  <Button type="button" variant="outline" onClick={loadMore}
                           disabled={loadingMore} aria-busy={loadingMore}>
                     {loadingMore
                       ? <><span className="spin small" aria-hidden="true" /> Loading…</>
                       : <>Load more <span className="muted">({Math.min(pageSize, remaining)} of {remaining} more)</span></>}
-                  </button>
+                  </Button>
                   <p className="muted small">Showing {visible.length} of {shown.length}</p>
                 </div>
               )}

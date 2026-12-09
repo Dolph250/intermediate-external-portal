@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import Icon from './Icon'
-import { themeOf } from '../data/themes'
+import { themeOf } from '../utils/themes'
 import { teaser } from './DatasetCard'
 import { datasetPath, fmtDate, fmtNumber } from '../services/format'
 

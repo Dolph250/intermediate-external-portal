@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from './Icon'
-import { THEMES } from '../data/themes'
+import { THEMES } from '../constants/themes'
 
 // "Browse data ▾": jump to the datasets list filtered by theme or sorted.
 export default function ThemeMenu({ counts = {} }: { counts?: any; children?: any }) {

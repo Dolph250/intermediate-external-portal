@@ -5,10 +5,12 @@ import CodeSnippets from '../CodeSnippets'
 import { useAuth } from '../../context/AuthContext'
 import { getMyAccess, requestAccess } from '../../services/api'
 import { accessFor } from '../../services/myAccess'
-import { datasetKind, downloadDatasetAs, formatsFor, type DownloadProgress } from './zipDownload'
+import { datasetKind, downloadDatasetAs, formatsFor } from './zipDownload'
 import { SkelLines } from '../Skeleton'
 import Swal from 'sweetalert2'
 import { TermsModal, TERMS_VERSION } from '../TermsOfUse'
+import type { DownloadProgress } from '../../types/gis'
+import Button, { buttonClass } from '../ui/Button'
 
 const mb = (n: number) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0)
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -74,8 +76,8 @@ export default function DataDownload({ d }: { d?: any; children?: any }) {
           You will come straight back here.
         </p>
         <div className="row-gap">
-          <Link className="btn btn-primary" to={`/signin?next=${next}`}><Icon name="login" size={17} /> Sign in</Link>
-          <Link className="btn btn-outline" to={`/signup?next=${next}`}><Icon name="user" size={17} /> Create an account</Link>
+          <Link className={buttonClass({ variant: 'primary' })} to={`/signin?next=${next}`}><Icon name="login" size={17} /> Sign in</Link>
+          <Link className={buttonClass({ variant: 'outline' })} to={`/signup?next=${next}`}><Icon name="user" size={17} /> Create an account</Link>
         </div>
       </div>
     )
@@ -145,9 +147,9 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
                 ))}
               </select>
             </label>
-            <button type="button" className="btn btn-primary" disabled={zipping} aria-busy={zipping} onClick={get}>
+            <Button type="button" variant="primary" disabled={zipping} aria-busy={zipping} onClick={get}>
               <Icon name="download" size={17} /> {zipping ? (progress?.phase === 'downloading' ? 'Downloading…' : 'Preparing the ZIP…') : `Download ${sel.label}`}
-            </button>
+            </Button>
           </div>
           {zipping && <DownloadBar p={progress} started={started} />}
           <p className="muted small format-about">{sel.about}</p>
@@ -167,7 +169,7 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
             <h3>Analyse this dataset in Jupyter</h3>
             <p className="muted small">Write and run Python here, with tables, charts and maps. Nothing to install.</p>
           </div>
-          <Link className="btn btn-primary" to={`/datasets/${encodeURIComponent(d.fqn)}/notebook`}>
+          <Link className={buttonClass({ variant: 'primary' })} to={`/datasets/${encodeURIComponent(d.fqn)}/notebook`}>
             <Icon name="columns" size={17} /> Open in Jupyter
           </Link>
         </div>
@@ -241,7 +243,7 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
       </label>
       <p className="muted small">{d.restricted ? 'Restricted dataset: an RSA data steward reviews the request.'
         : 'Public dataset: automatic approval, one click and the download is yours.'}</p>
-      <button className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : d.restricted ? 'Request access' : 'Get access now'}</button>
+      <Button variant="primary" disabled={busy}>{busy ? 'Sending…' : d.restricted ? 'Request access' : 'Get access now'}</Button>
     </form>
     {showTerms && <TermsModal onClose={() => setShowTerms(false)} onAccept={() => setAccepted(true)} />}
     </>

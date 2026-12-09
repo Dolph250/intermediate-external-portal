@@ -9,6 +9,7 @@ import { changePassword, getDataset, getMyAccess, setToken } from '../services/a
 import { datasetPath, copyText } from '../services/format'
 import { passwordIsValid } from './SignUpPage'
 import { SkelLines } from '../components/Skeleton'
+import Button, { buttonClass } from '../components/ui/Button'
 
 const TABS = [['overview', 'Overview'], ['access', 'My data access'], ['password', 'Change password']]
 const STATUS = { approved: ['Approved', 'b-green'], pending: ['Waiting for review', 'b-amber'],
@@ -66,7 +67,7 @@ function MyAccess() {
   const rows = data.requests
   if (!rows.length) {
     return <p className="empty">No requests yet. Use <b>Request data</b> on the home page or on any dataset.
-      <br /><Link to="/datasets" className="btn btn-primary" style={{ marginTop: 14 }}>Browse datasets</Link></p>
+      <br /><Link to="/datasets" className={buttonClass({ variant: 'primary' })} style={{ marginTop: 14 }}>Browse datasets</Link></p>
   }
   return (
     <>
@@ -82,7 +83,7 @@ function MyAccess() {
               <td><span className={`badge ${cls}`}>{label}</span>
                 {r.decisionReason && <div className="muted small" style={{ marginTop: 4, maxWidth: 260 }}>“{r.decisionReason}”</div>}</td>
               <td>{r.token
-                ? <button className="btn btn-sm btn-primary" onClick={() => setOpen(r)}><Icon name="download" size={14} /> Get data</button>
+                ? <Button variant="primary" size="sm" onClick={() => setOpen(r)}><Icon name="download" size={14} /> Get data</Button>
                 : <span className="muted small">{r.status === 'pending' ? 'After approval' : '—'}</span>}</td>
               <td className="small">{r.token && r.expires ? new Date(r.expires * 1000).toLocaleDateString() : '—'}</td>
             </tr>)
@@ -136,14 +137,14 @@ function GetDataModal({ r, onClose }: { r?: any; onClose?: any; children?: any }
             <div className="token-box">
               <span className="muted small">Token</span>
               <code>{shown ? r.token : `${'•'.repeat(18)}${r.token.slice(-4)}`}</code>
-              <button className="btn btn-sm" onClick={() => setShown(!shown)}><Icon name="eye" size={14} /> {shown ? 'Hide' : 'Show'}</button>
-              <button className="btn btn-sm btn-outline" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={14} /> {copied ? 'Copied' : 'Copy'}</button>
+              <Button size="sm" onClick={() => setShown(!shown)}><Icon name="eye" size={14} /> {shown ? 'Hide' : 'Show'}</Button>
+              <Button variant="outline" size="sm" onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={14} /> {copied ? 'Copied' : 'Copy'}</Button>
             </div>
             <span className="gd-links">
               {d?.kind === 'raster'
-                ? <button className="btn btn-sm btn-outline" disabled title="An image has no rows to preview: use Visualize to see it"><Icon name="eye" size={14} /> Preview</button>
-                : <Link className="btn btn-sm btn-outline" to={at('preview')}><Icon name="eye" size={14} /> Preview</Link>}
-              <Link className="btn btn-sm btn-outline" to={at('visualize')}><Icon name="pin" size={14} /> Visualize</Link>
+                ? <Button variant="outline" size="sm" disabled title="An image has no rows to preview: use Visualize to see it"><Icon name="eye" size={14} /> Preview</Button>
+                : <Link className={buttonClass({ variant: 'outline', size: 'sm' })} to={at('preview')}><Icon name="eye" size={14} /> Preview</Link>}
+              <Link className={buttonClass({ variant: 'outline', size: 'sm' })} to={at('visualize')}><Icon name="pin" size={14} /> Visualize</Link>
             </span>
           </div>
           {err && <p className="alert error">{err}</p>}
@@ -174,7 +175,7 @@ function Password() {
       <label>Confirm new password<PasswordInput autoComplete="new-password" value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} /></label>
       {err && <p className="alert error">{err}</p>}
       {msg && <p className="alert success">{msg}</p>}
-      <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</button>
+      <Button variant="primary" disabled={busy}>{busy ? 'Saving…' : 'Change password'}</Button>
     </form>
   )
 }

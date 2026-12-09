@@ -8,11 +8,12 @@ import DescriptionBlocks from '../components/DescriptionBlocks'
 import MetadataTab, { MoreMetadataButton } from '../components/MetadataTab'
 import { useCatalogue } from '../context/CatalogueContext'
 import { useAuth } from '../context/AuthContext'
-import { themeOf } from '../data/themes'
+import { themeOf } from '../utils/themes'
 import { countView, getDataset } from '../services/api'
 import { datasetPath, fmtDateTime, fmtNumber, visitorId, copyText } from '../services/format'
 import { SkelDetail } from '../components/Skeleton'
 import { isPublicDataset, loadSnapshot, withSnapshot } from '../services/publicRule'
+import Button from '../components/ui/Button'
 
 const TABS = [['overview', 'Overview'], ['metadata', 'Column metadata'], ['data', 'Get the data']]
 // older links (?tab=preview / ?tab=access, e.g. the card menu's "API access") land in Get the data
@@ -173,9 +174,9 @@ export default function DatasetDetailPage() {
           <span><Icon name="calendar" size={17} /> Last updated: <b>{fmtDateTime(d.updatedAt)}</b></span>
         </div>
         <div className="detail-actions">
-          {d.hasMap && <button className="btn btn-outline" onClick={() => setShowMap(true)}><Icon name="pin" size={16} /> View map</button>}
-          <button className="btn btn-primary" onClick={openApi}>
-            <Icon name="download" size={16} /> API access</button>
+          {d.hasMap && <Button variant="outline" onClick={() => setShowMap(true)}><Icon name="pin" size={16} /> View map</Button>}
+          <Button variant="primary" onClick={openApi}>
+            <Icon name="download" size={16} /> API access</Button>
         </div>
         <ShareButtons fqn={d.fqn} title={d.title} onShared={(shares) => { setD((cur) => ({ ...cur, shares })); update(fqn, { shares }) }} />
       </article>

@@ -4,8 +4,10 @@ import Icon from '../components/Icon'
 import RequestDataButton from '../components/RequestData'
 import { useCatalogue } from '../context/CatalogueContext'
 import { fmtNumber } from '../services/format'
-import { THEMES, themeKey } from '../data/themes'
+import { THEMES } from '../constants/themes'
+import { themeKey } from '../utils/themes'
 import { TermsContent } from '../components/TermsOfUse'
+import { buttonClass } from '../components/ui/Button'
 
 const SLIDES = `${import.meta.env.BASE_URL}slides`
 // blue cards over a faint satellite photo (styles: .sat-card), one colour for all
@@ -90,8 +92,8 @@ export default function AboutPage() {
           <li className="sat-card t-sky" style={satBg}><b>Use</b><span>Download the data, or use your personal token from Python, R, Jupyter, Excel or any HTTP client.</span></li>
         </ol>
         <div className="about-actions">
-          <Link to="/datasets" className="btn btn-primary"><Icon name="compass" size={16} /> Explore datasets</Link>
-          <RequestDataButton className="btn btn-outline" openKey="about"><Icon name="send" size={16} /> Request a dataset</RequestDataButton>
+          <Link to="/datasets" className={buttonClass({ variant: 'primary' })}><Icon name="compass" size={16} /> Explore datasets</Link>
+          <RequestDataButton className={buttonClass({ variant: 'outline' })} openKey="about"><Icon name="send" size={16} /> Request a dataset</RequestDataButton>
         </div>
       </section>
 
