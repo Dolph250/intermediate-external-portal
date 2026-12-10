@@ -59,9 +59,11 @@ Server (`server/`): `public_api.py` is the app and the catalogue rules (what is 
 (shared settings), `background.py` (e-mail after the answer). `uvicorn public_api:app` starts it as before.
 `access_api.py` (Data access) is split the same way into `access_*.py` sections (pg, store, catalogue, requests,
 read, geometry, downloads, packages), loaded with `_section()` where their code was; `access_api.<name>` still
-works. Tests that replace one of its names use `tests/patching.py` (`patch_access`).
-`assistant_api.py` (the AI assistant) likewise: `assistant_*.py` sections (models, catalogue, engines, answers,
-history, routes, ask).
+works. `assistant_api.py` (the AI assistant) likewise: `assistant_*.py` sections (models, catalogue, engines,
+answers, history, routes, ask). And `public_api.py` itself: `public_*.py` sections (names, catalogue, status,
+usage, requests). The same for `data_package_*.py`, `dataset_package_*.py`, `map_routes_*.py`, `mailer_*.py`.
+No server file is over 400 lines. Tests that replace a name in a split module use `tests/patching.py`
+(`patch_everywhere`, or `patch_access` for access_api).
 
 **Time zone.** Every time the portal records or shows is Rwanda time (CAT, UTC+2). The servers import
 `server/rwanda_time.py` first (it sets the process and PostgreSQL session time zone, because Docker runs on

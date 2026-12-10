@@ -4,6 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import public_api as P  # noqa: E402
+from patching import patch_everywhere  # noqa: E402
 
 
 def t(fqn, tags=()):
@@ -16,8 +17,8 @@ ROWS = {"a.b.c.pub": {"fqn": "a.b.c.pub", "public": "Published"},
 
 
 def test_internal_verdict_is_followed(monkeypatch):
-    monkeypatch.setattr(P, "internal_status", lambda: ROWS)
-    monkeypatch.setattr(P, "REQUIRE_APPROVAL", True)
+    patch_everywhere(monkeypatch, P, "internal_status", lambda: ROWS)
+    patch_everywhere(monkeypatch, P, "REQUIRE_APPROVAL", True)
     assert P.publish_blocker(t("a.b.c.pub", ["Data Classification.Public"])) is None
     assert P.publish_blocker(t("a.b.c.hid", ["Data Classification.Public"])) == "internal catalogue: Hidden: Internal"
     assert P.publish_blocker(t("a.b.c.new", ["Data Classification.Public"])) == "not in the internal catalogue"
@@ -26,8 +27,8 @@ def test_internal_verdict_is_followed(monkeypatch):
 
 
 def test_without_internal_catalogue_own_rules_apply(monkeypatch):
-    monkeypatch.setattr(P, "internal_status", lambda: None)
-    monkeypatch.setattr(P, "REQUIRE_APPROVAL", True)
+    patch_everywhere(monkeypatch, P, "internal_status", lambda: None)
+    patch_everywhere(monkeypatch, P, "REQUIRE_APPROVAL", True)
     assert P.publish_blocker(t("x.y.z.q", ["Data Classification.Public"])) is None
 
 
@@ -42,8 +43,8 @@ def test_internal_status_reads_explore_with_service_key(monkeypatch):
     def fake_get(url, params=None, headers=None, timeout=None):
         seen.update(url=url, headers=headers)
         return R()
-    monkeypatch.setattr(P, "INTERNAL_CATALOGUE_URL", "https://example/portal-api")
-    monkeypatch.setattr(P, "GEOHUB_SERVICE_KEY", "k")
+    patch_everywhere(monkeypatch, P, "INTERNAL_CATALOGUE_URL", "https://example/portal-api")
+    patch_everywhere(monkeypatch, P, "GEOHUB_SERVICE_KEY", "k")
     monkeypatch.setattr(P.requests, "get", fake_get)
     P._internal.update(at=0, rows=None)
     assert set(P.internal_status()) == set(ROWS)

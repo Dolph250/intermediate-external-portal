@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import types
+from patching import patch_everywhere  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -17,11 +18,11 @@ def make(monkeypatch, pages):
     from fastapi.testclient import TestClient
     from fastapi.responses import Response
     row = {"fqn": TABLE["fullyQualifiedName"], "restricted": False}
-    monkeypatch.setattr(public_api, "find", lambda fqn, *a, **k: row)
-    monkeypatch.setattr(public_api, "_guard", lambda r, t: None)
+    patch_everywhere(monkeypatch, public_api, "find", lambda fqn, *a, **k: row)
+    patch_everywhere(monkeypatch, public_api, "_guard", lambda r, t: None)
     monkeypatch.setattr(public_api.access, "om_table", lambda fqn: TABLE)
     monkeypatch.setattr(public_api.access, "hidden_columns", lambda t: {"phone"})
-    monkeypatch.setattr(public_api.access.dataset_package, "is_raster", lambda t: False)
+    patch_everywhere(monkeypatch, public_api.access.dataset_package, "is_raster", lambda t: False)
     calls = []
 
     def page(request, fqn, after="", limit=10000):

@@ -9,6 +9,7 @@ os.environ.setdefault("PUBLIC_ID_SECRET", "test-secret")
 import public_api as P  # noqa: E402
 import public_ids  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from patching import patch_everywhere  # noqa: E402
 
 FQN = "RSA_GeoHub_Enterprise.geohub.layers.Water_Water_Tanks"
 ROW = {"fqn": FQN, "name": "Water_Water_Tanks", "title": "Water Tanks of Rwanda", "theme": "Water",
@@ -16,8 +17,8 @@ ROW = {"fqn": FQN, "name": "Water_Water_Tanks", "title": "Water Tanks of Rwanda"
 
 
 def _setup(monkeypatch):
-    monkeypatch.setattr(P, "catalogue", lambda: [ROW])
-    monkeypatch.setattr(P, "_with_stats", lambda rows: [dict(r) for r in rows])
+    patch_everywhere(monkeypatch, P, "catalogue", lambda: [ROW])
+    patch_everywhere(monkeypatch, P, "_with_stats", lambda rows: [dict(r) for r in rows])
     P._names.update(at=0, fwd={})
 
 
@@ -37,8 +38,8 @@ def test_public_name_opens_the_dataset(monkeypatch):
     def fake_find(fqn, authorization="", session=""):
         seen["fqn"] = fqn
         return ROW
-    monkeypatch.setattr(P, "find", fake_find)
-    monkeypatch.setattr(P, "_om", lambda *a, **k: {"views": 1})
+    patch_everywhere(monkeypatch, P, "find", fake_find)
+    patch_everywhere(monkeypatch, P, "_om", lambda *a, **k: {"views": 1})
     name = public_ids.slug(FQN, ROW["title"], ROW["theme"])
     # the title part may change: only the code counts
     other = "old-title-" + public_ids.code(FQN)

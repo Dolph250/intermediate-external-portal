@@ -7,6 +7,7 @@ os.environ.setdefault("GEOHUB_ARCGIS_URL", "https://gh.space.gov.rw/portal")
 import public_api as P  # noqa: E402
 import access_api as A  # noqa: E402
 import pytest  # noqa: E402
+from patching import patch_everywhere  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -14,7 +15,7 @@ def geohub(monkeypatch):
     # other tests point GEOHUB_ARCGIS_URL elsewhere: pin "this item is on GeoHub"
     import arcgis_sources
     monkeypatch.setattr(arcgis_sources, "for_table", lambda t: type("S", (), {"key": "geohub"})())
-    monkeypatch.setattr(P, "REQUIRE_ARCGIS_PUBLIC", {"geohub"})
+    patch_everywhere(monkeypatch, P, "REQUIRE_ARCGIS_PUBLIC", {"geohub"})
 
 
 def t(sharing, ready="True", label=None):
