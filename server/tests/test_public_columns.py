@@ -4,6 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import access_api as A  # noqa: E402
+from tests.patching import patch_access  # noqa: E402
 
 
 def col(name, *tags):
@@ -21,17 +22,17 @@ TABLE = {"tags": [{"tagFQN": "Data Classification.Public", "source": "Classifica
 
 
 def test_strict_shares_only_columns_classified_public(monkeypatch):
-    monkeypatch.setattr(A, "COLUMN_RULE", "strict")
+    patch_access(monkeypatch, "COLUMN_RULE", "strict")
     assert A.hidden_columns(TABLE) == {"altitude", "phone", "owner_id", "water_sour", "geom"}
 
 
 def test_inherit_follows_the_public_dataset_for_unclassified_columns(monkeypatch):
-    monkeypatch.setattr(A, "COLUMN_RULE", "inherit")
+    patch_access(monkeypatch, "COLUMN_RULE", "inherit")
     assert A.hidden_columns(TABLE) == {"phone", "owner_id"}
     internal = dict(TABLE, tags=[{"tagFQN": "Data Classification.Internal", "source": "Classification"}])
     assert "altitude" in A.hidden_columns(internal)
 
 
 def test_off_keeps_the_old_rule(monkeypatch):
-    monkeypatch.setattr(A, "COLUMN_RULE", "off")
+    patch_access(monkeypatch, "COLUMN_RULE", "off")
     assert A.hidden_columns(TABLE) == {"phone", "owner_id"}

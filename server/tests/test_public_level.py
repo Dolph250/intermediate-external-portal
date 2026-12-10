@@ -5,6 +5,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import access_api as A  # noqa: E402
 import public_api as P  # noqa: E402
+from tests.patching import patch_access  # noqa: E402
 
 
 def table(tags=(), **ext):
@@ -35,11 +36,11 @@ def test_unmarked_is_hidden_with_a_clear_reason(monkeypatch):
 
 
 def test_column_property_counts(monkeypatch):
-    monkeypatch.setattr(A, "COLUMN_RULE", "strict")
+    patch_access(monkeypatch, "COLUMN_RULE", "strict")
     t = table(classificationLevel="Public")
     t["columns"] = [{"name": "a", "extension": {"classificationLevel": "Public"}},
                     {"name": "b", "extension": {"classificationLevel": "Confidential"}},
                     {"name": "c"}]
     assert A.hidden_columns(t) == {"b", "c"}
-    monkeypatch.setattr(A, "COLUMN_RULE", "inherit")
+    patch_access(monkeypatch, "COLUMN_RULE", "inherit")
     assert A.hidden_columns(t) == {"b"}
