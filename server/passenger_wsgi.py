@@ -13,6 +13,7 @@ Settings come from ~/.geohub.env. Catalogue, access and maps need the
 X-GeoHub-Key header (or ?key=) except for a few public routes listed below.
 If any GeoHub part fails to start, only that part returns 503.
 """
+import rwanda_time  # noqa: F401  (first: every time below is Rwanda time)
 import hmac
 import json
 import os

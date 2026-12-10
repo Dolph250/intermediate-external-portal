@@ -43,6 +43,7 @@ Run (Windows cmd, from D:\\dbinfra\\geohub-portal):
     set AGOL_USER=... & set AGOL_PASSWORD=...  to read ArcGIS layers
     python access_api.py
 """
+import rwanda_time  # noqa: F401  (first: every time below is Rwanda time)
 import csv
 import io
 import json

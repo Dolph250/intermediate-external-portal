@@ -7,6 +7,7 @@ Put this file in  D:\archive\RSA_Interns\rsa_external_portal-main\server  and ru
 It reads the database setting (PUBLIC_DB_URL) from run_all.bat itself, so you never paste the
 database password. It asks for the new password without showing it on screen.
 """
+import rwanda_time  # noqa: F401  (first: every time below is Rwanda time)
 import getpass
 import os
 import re

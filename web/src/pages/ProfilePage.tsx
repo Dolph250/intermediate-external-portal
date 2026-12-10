@@ -11,6 +11,7 @@ import { SkelLines } from '../components/Skeleton'
 import Modal from '../components/ui/Modal'
 import Tabs from '../components/ui/Tabs'
 import Button, { buttonClass } from '../components/ui/Button'
+import { inRwanda } from '../utils/time'
 
 const TABS = [['overview', 'Overview'], ['access', 'My data access'], ['password', 'Change password']] as const
 const STATUS = { approved: ['Approved', 'b-green'], pending: ['Waiting for review', 'b-amber'],
@@ -43,7 +44,7 @@ function Overview({ u }: { u?: any; children?: any }) {
       <div><dt>Email</dt><dd>{u.email}</dd></div>
       <div><dt>Phone</dt><dd>{u.phone}</dd></div>
       <div><dt>Organisation</dt><dd>{u.organisation || '—'}</dd></div>
-      <div><dt>Member since</dt><dd>{u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}</dd></div>
+      <div><dt>Member since</dt><dd>{u.createdAt ? new Date(u.createdAt).toLocaleDateString(undefined, inRwanda()) : '—'}</dd></div>
     </dl>
   )
 }
@@ -84,7 +85,7 @@ function MyAccess() {
               <td>{r.token
                 ? <Button variant="primary" size="sm" onClick={() => setOpen(r)}><Icon name="download" size={14} /> Get data</Button>
                 : <span className="muted small">{r.status === 'pending' ? 'After approval' : '—'}</span>}</td>
-              <td className="small">{r.token && r.expires ? new Date(r.expires * 1000).toLocaleDateString() : '—'}</td>
+              <td className="small">{r.token && r.expires ? new Date(r.expires * 1000).toLocaleDateString(undefined, inRwanda()) : '—'}</td>
             </tr>)
         })}</tbody>
       </table></div>
@@ -114,7 +115,7 @@ function GetDataModal({ r, onClose }: { r?: any; onClose?: any; children?: any }
   return (
     <Modal icon="download" iconSize={20} title="Get data" onClose={onClose} className="getdata-modal"
            subtitle={<>{r.kind === 'package' ? `Data request${r.reference ? ` ${r.reference}` : ''}` : 'API token'}
-             {r.expires ? ` · valid until ${new Date(r.expires * 1000).toLocaleDateString()}` : ''}</>}>
+             {r.expires ? ` · valid until ${new Date(r.expires * 1000).toLocaleDateString(undefined, inRwanda())}` : ''}</>}>
         <div className="modal-body">
           {list.length > 1 && (
             <label className="token-pick">Dataset

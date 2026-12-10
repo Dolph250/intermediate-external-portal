@@ -24,6 +24,7 @@ Configure once, in the window that starts access_api.py:
 Without SMTP_HOST nothing is sent: each message is printed in the console
 instead, so the flow still works while you set mail up.
 """
+import rwanda_time  # noqa: F401  (first: every time below is Rwanda time)
 import html
 import os
 import smtplib

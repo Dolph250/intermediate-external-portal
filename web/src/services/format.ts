@@ -1,6 +1,7 @@
+import { inRwanda } from '../utils/time'
 export const fmtNumber = (n: unknown): string => (n == null ? '—' : Number(n).toLocaleString())
-export const fmtDate = (ms?: number | string | null): string => (ms ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—')
-export const fmtDateTime = (ms?: number | string | null): string => (ms ? new Date(ms).toLocaleString() : '—')
+export const fmtDate = (ms?: number | string | null): string => (ms ? new Date(ms).toLocaleDateString(undefined, inRwanda({ year: 'numeric', month: 'short', day: 'numeric' })) : '—')
+export const fmtDateTime = (ms?: number | string | null): string => (ms ? new Date(ms).toLocaleString(undefined, inRwanda()) : '—')
 export const datasetPath = (fqn: string): string => `/datasets/${encodeURIComponent(fqn)}`
 
 // Anonymous, per-browser id so a view is counted once per visitor per day.

@@ -5,6 +5,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import './askdata.css'
 import { Chart, MiniMap, Rows, Text, datasetHref, downloadCsv } from './askdata/AnswerParts'
+import { inRwanda } from '../utils/time'
 
 // GeoHub AI Assistant ("Ask the data") chat, shared by the GeoHub portal and the public data portal.
 // The server (assistant_api.py) writes read-only SQL over the catalogued tables with GPT,
@@ -208,7 +209,7 @@ export default function AskData({ ask, models, loadHistory, rate, portal = 'geoh
             {past.length === 0 && <p className="muted">No earlier conversations in this browser yet.</p>}
             <ul>{past.map(p => (
               <li key={p.id}><button type="button" className={p.id === session ? 'on' : ''} onClick={() => openPast(p.id)}>
-                <span>{p.title}</span><em>{new Date(p.at).toLocaleString()}</em></button></li>))}</ul>
+                <span>{p.title}</span><em>{new Date(p.at).toLocaleString(undefined, inRwanda())}</em></button></li>))}</ul>
           </div>
         )}
 

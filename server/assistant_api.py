@@ -45,6 +45,7 @@ Limits: ASSISTANT_RATE_PER_HOUR (default 40 questions per visitor), ASSISTANT_MA
 Run locally:  python assistant_api.py          (port 8000, what the portals call by default)
 On the live server: mounted at /geohub/assistant by passenger_wsgi.py.
 """
+import rwanda_time  # noqa: F401  (first: every time below is Rwanda time)
 import gzip
 import html
 import json

@@ -11,6 +11,7 @@ and every GeoHub account marked admin), or only the addresses given with --to.
 
 In the Docker stack: docker compose exec geohub-public-api python resend_request_alerts.py --dry
 """
+import rwanda_time  # noqa: F401  (first: every time below is Rwanda time)
 import argparse
 
 import access_api as access

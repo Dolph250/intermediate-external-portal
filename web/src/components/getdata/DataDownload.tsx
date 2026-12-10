@@ -11,6 +11,7 @@ import Swal from 'sweetalert2'
 import { TermsModal, TERMS_VERSION } from '../TermsOfUse'
 import type { DownloadProgress } from '../../types/gis'
 import Button, { buttonClass } from '../ui/Button'
+import { inRwanda } from '../../utils/time'
 
 const mb = (n: number) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0)
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -130,7 +131,7 @@ function SignedInDownload({ d, user }: { d?: any; user?: any; children?: any }) 
     return (
       <>
         <p className="alert success">
-          Your access is approved. Your token is valid until {mine.expires ? new Date(mine.expires * 1000).toLocaleDateString() : 'further notice'}.
+          Your access is approved. Your token is valid until {mine.expires ? new Date(mine.expires * 1000).toLocaleDateString(undefined, inRwanda()) : 'further notice'}.
         </p>
         <section className="format-picker" aria-labelledby="fmt-title">
           <h3 id="fmt-title">Download the data</h3>

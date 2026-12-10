@@ -58,6 +58,10 @@ Server (`server/`): `public_api.py` is the app and the catalogue rules (what is 
 `portal_db.py` (the portal's own tables), `descriptions.py` (description text), `portal_settings.py`
 (shared settings), `background.py` (e-mail after the answer). `uvicorn public_api:app` starts it as before.
 
+**Time zone.** Every time the portal records or shows is Rwanda time (CAT, UTC+2). The servers import
+`server/rwanda_time.py` first (it sets the process and PostgreSQL session time zone, because Docker runs on
+UTC); the web app formats dates with `inRwanda()` / `rwandaStamp()` from `web/src/utils/time.ts`.
+
 ## State and API calls
 
 All global state (signed-in visitor, catalogue, theme) and every request to the servers go through

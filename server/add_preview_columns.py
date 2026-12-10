@@ -15,6 +15,7 @@ A backup is saved first (public_api.py.bak-<date-time>). Then restart the Python
 Settings (optional, ~/.geohub.env):
     PUBLIC_PREVIEW_BIG_ROWS=30  PUBLIC_PREVIEW_ROWS_BIG=10  PUBLIC_PREVIEW_ROWS_SMALL=5
 """
+import rwanda_time  # noqa: F401  (first: every time below is Rwanda time)
 import re
 import shutil
 import sys

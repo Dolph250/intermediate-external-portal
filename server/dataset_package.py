@@ -568,7 +568,7 @@ def metadata(table, fmt, name, records, total, req, note=None, geometry=None, pr
             "accessRequest": req.get("id"),
             "usageType": req.get("usageType"),
             "purposes": req.get("purposes"),
-            "accessValidUntil": time.strftime("%Y-%m-%d", time.gmtime(req["expires"])) if req.get("expires") else None,
+            "accessValidUntil": time.strftime("%Y-%m-%d", time.localtime(req["expires"])) if req.get("expires") else None,
         },
         "packageFiles": {
             **files,

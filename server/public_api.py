@@ -56,6 +56,7 @@ Settings (environment, or ~/.geohub.env on the server):
 Run locally:   python public_api.py init-db      (once)
                uvicorn public_api:app --port 8040 --reload
 """
+import rwanda_time  # noqa: F401  (first: every time below is Rwanda time)
 import base64
 import hashlib
 import hmac

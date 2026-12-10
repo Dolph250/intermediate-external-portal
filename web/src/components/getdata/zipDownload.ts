@@ -3,6 +3,7 @@ import { downloadAsUrl, downloadUrl } from '../../services/api'
 import { secureFetch } from '../../store/baseQuery'
 import type { HttpError } from '../../types/api'
 import type { DownloadFormat, DownloadProgress } from '../../types/gis'
+import { rwandaStamp } from '../../utils/time'
 
 // The "Download" sub-tab: the visitor picks a format in a drop-down and gets <name>_<format>.zip:
 //   <name>.<ext>            the data in the chosen format
@@ -224,7 +225,7 @@ function metadata(d, fmt, name, records, access, note, spatial, prof, files: Rec
       downloadedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
       downloadedBy: access.email || null, accessRequest: access.id || null,
       usageType: access.usageType || null, purposes: access.purposes || null,
-      accessValidUntil: access.expires ? new Date(access.expires * 1000).toISOString().slice(0, 10) : null,
+      accessValidUntil: access.expires ? rwandaStamp(access.expires * 1000, false) : null,
     },
     packageFiles: { ...files, [`${name}_metadata.json`]: 'metadata of the dataset (JSON)',
       [`${name}_metadata.txt`]: 'the same metadata as plain text (opens in any text editor)', 'README.md': 'this description' },
