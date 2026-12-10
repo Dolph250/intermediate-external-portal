@@ -53,6 +53,11 @@ Current screens are in [docs/screenshots](docs/screenshots/README.md) (file name
 | `store/`, `services/` | Redux store and API calls; helpers that talk to the services. |
 | `styles/` | `tailwind.css` (Tailwind, using the portal's colour variables) and the existing CSS, which is replaced by Tailwind component by component. |
 
+Server (`server/`): `public_api.py` is the app and the catalogue rules (what is public). Split out of it:
+`public_accounts.py` (sign-up, sign-in, password routes), `portal_auth.py` (passwords and sign-in tokens),
+`portal_db.py` (the portal's own tables), `descriptions.py` (description text), `portal_settings.py`
+(shared settings), `background.py` (e-mail after the answer). `uvicorn public_api:app` starts it as before.
+
 ## State and API calls
 
 All global state (signed-in visitor, catalogue, theme) and every request to the servers go through
