@@ -60,6 +60,8 @@ Server (`server/`): `public_api.py` is the app and the catalogue rules (what is 
 `access_api.py` (Data access) is split the same way into `access_*.py` sections (pg, store, catalogue, requests,
 read, geometry, downloads, packages), loaded with `_section()` where their code was; `access_api.<name>` still
 works. Tests that replace one of its names use `tests/patching.py` (`patch_access`).
+`assistant_api.py` (the AI assistant) likewise: `assistant_*.py` sections (models, catalogue, engines, answers,
+history, routes, ask).
 
 **Time zone.** Every time the portal records or shows is Rwanda time (CAT, UTC+2). The servers import
 `server/rwanda_time.py` first (it sets the process and PostgreSQL session time zone, because Docker runs on
