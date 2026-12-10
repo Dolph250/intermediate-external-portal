@@ -13,9 +13,10 @@ import { countView, getDataset } from '../services/api'
 import { datasetPath, fmtDateTime, fmtNumber, visitorId, copyText } from '../services/format'
 import { SkelDetail } from '../components/Skeleton'
 import { isPublicDataset, loadSnapshot, withSnapshot } from '../services/publicRule'
+import Tabs from '../components/ui/Tabs'
 import Button from '../components/ui/Button'
 
-const TABS = [['overview', 'Overview'], ['metadata', 'Column metadata'], ['data', 'Get the data']]
+const TABS = [['overview', 'Overview'], ['metadata', 'Column metadata'], ['data', 'Get the data']] as const
 // older links (?tab=preview / ?tab=access, e.g. the card menu's "API access") land in Get the data
 const OLD_TABS = { preview: 'preview', access: 'download' }
 
@@ -182,11 +183,7 @@ export default function DatasetDetailPage() {
       </article>
 
       <div className="detail-tabs">
-        <div className="tabs">
-          {TABS.map(([k, label]) => (
-            <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>
-          ))}
-        </div>
+        <Tabs items={TABS} active={tab} onChange={setTab} />
         <div className="tab-panel">
           {tab === 'overview' && <Overview d={d} />}
           {tab === 'metadata' && <MetadataTab d={d} />}

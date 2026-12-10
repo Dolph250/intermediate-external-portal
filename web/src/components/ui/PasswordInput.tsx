@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import Icon from './Icon'
+import Icon from '../Icon'
 
 export default function PasswordInput(props) {
   const [show, setShow] = useState(false)

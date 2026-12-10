@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { captionsFor } from '../../services/captions'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import Icon from '../Icon'
 import { geoImageUrl, geoInfoUrl, geoTileTemplate, getMapLayer, getSample, rasterUrl } from '../../services/api'
 import { secureFetch } from '../../store/baseQuery'
 import { datasetKind } from './zipDownload'
 
 import { cleanGeojson } from '../cleanGeojson'
 import { loadMapPages, MAX_FEATURES } from '../../services/mapPages'
-import type { RasterSource, RasterStyle, Rendered } from '../../types/gis'
-import { esriTiles } from '../../constants/links'
+import type { DataMapLayer, GeoInfo, RasterSource, RasterStyle } from '../../types/gis'
+import { BASEMAPS, LABELS, RWANDA, STORE, esc, loadGis, num, pointsFromSample, saved } from './mapSetup'
+import LayersPanel from './LayersPanel'
 import Button from '../ui/Button'
 
 // The "Visualize" sub-tab: a small GIS viewer, organised like ArcGIS Pro's map + Contents pane.
@@ -19,85 +19,8 @@ import Button from '../ui/Button'
 //     values on click
 //   - the Layers panel: show/hide, transparency, colour or symbology, legend, zoom to
 // Only the portal's own datasets are shown: visitors cannot add their own data.
-// The GeoTIFF reader (gis.ts) loads only for raster datasets.
-const loadGis = () => import('./gis')
+// Basemaps and helpers: mapSetup.ts; the Layers panel: LayersPanel.tsx.
 
-// Basemaps the visitor can choose from. They always load, even when the dataset layer cannot,
-// so the visitor can still explore Rwanda on satellite imagery or OpenStreetMap.
-// Esri tiles: confirm the terms of use with RSA's ArcGIS Online organisation before launch.
-// Esri basemaps only (imagery and streets)
-const BASEMAPS = {
-  imagery: {
-    label: 'Esri World Imagery',
-    url: esriTiles('World_Imagery'),
-    options: { maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community' },
-  },
-  osm: {
-    label: 'Esri Streets',
-    url: esriTiles('World_Street_Map'),
-    options: { maxZoom: 19, attribution: 'Esri, HERE, Garmin, USGS, NGA, EPA, USDA, NPS' },
-  },
-}
-const LABELS = esriTiles('Reference/World_Boundaries_and_Places')
-const RWANDA: L.LatLngBoundsExpression = [[-2.84, 28.86], [-1.05, 30.9]]
-const STORE = 'rsa-portal-basemap'
-
-const LAT = ['lat', 'latitude', 'y', 'y_coord', 'ycoord', 'lat_dd', 'gps_lat', 'gps_latitude']
-const LON = ['lon', 'lng', 'long', 'longitude', 'x', 'x_coord', 'xcoord', 'lon_dd', 'gps_lon', 'gps_long', 'gps_longitude']
-
-const saved = () => { try { return localStorage.getItem(STORE) } catch { return null } }
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
-const num = (v: number) => (Number.isInteger(v) ? v.toLocaleString() : Math.abs(v) >= 1000 ? v.toFixed(1) : v.toPrecision(4))
-
-// Fallback when the map endpoint has nothing: turn sample rows with latitude/longitude columns
-// (or WKT POINT text) into GeoJSON points, so the visitor still sees where the data is.
-function pointsFromSample(sample) {
-  const cols = (sample?.columns || []).map((c) => String(c))
-  const low = cols.map((c) => c.toLowerCase())
-  const iLat = low.findIndex((c) => LAT.includes(c))
-  const iLon = low.findIndex((c) => LON.includes(c))
-  const iWkt = low.findIndex((c, i) => (sample.rows || []).some((r) => /^\s*(SRID=\d+;)?\s*POINT\s*\(/i.test(String(r[i] ?? ''))))
-  const fields = cols.filter((_, i) => i !== iLat && i !== iLon && i !== iWkt).slice(0, 6)
-  const features = []
-  for (const r of sample?.rows || []) {
-    let lon, lat
-    if (iLat >= 0 && iLon >= 0) { lat = Number(r[iLat]); lon = Number(r[iLon]) }
-    else if (iWkt >= 0) {
-      const m = String(r[iWkt]).match(/POINT\s*\(\s*(-?[\d.]+)\s+(-?[\d.]+)/i)
-      if (m) { lon = Number(m[1]); lat = Number(m[2]) }
-    }
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue
-    const properties = Object.fromEntries(fields.map((f) => [f, r[cols.indexOf(f)]]))
-    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties })
-  }
-  return { type: 'FeatureCollection', features, fields, total: features.length, truncated: false, fromSample: true }
-}
-
-// What /geo/map/info says about an image (map_routes.py, as on the internal portal)
-interface GeoInfo {
-  fqn: string; kind: string; service?: 'image' | 'map' | 'postgis'; extent?: number[] | null
-  bands: { index: number; name: string }[]; defaultBands: number[]; presets: { label: string; bands: number[] }[]
-  canChooseBands: boolean; note?: string; sourceLabel?: string
-}
-
-// One entry in the Contents pane
-interface Layer {
-  id: string
-  name: string
-  kind: 'vector' | 'raster'
-  origin: 'dataset'
-  visible: boolean
-  opacity: number
-  color?: string
-  count?: number
-  geomTypes?: string
-  src?: RasterSource
-  geo?: GeoInfo                  // drawn by the server (internal portal's method): bands, stretch
-  bands?: number[]
-  stretch?: string
-  style?: RasterStyle
-  legend?: Rendered['legend']
-}
 
 export default function DataMap({ d }: { d?: any; children?: any }) {
   // pop-ups show the catalogue's names for the fields (display name, glossary term), not raw column names
@@ -107,9 +30,9 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
   const base = useRef(null)
   const labels = useRef(null)
   const objs = useRef(new Map<string, any>())     // layer id -> Leaflet layer
-  const layersRef = useRef<Layer[]>([])
+  const layersRef = useRef<DataMapLayer[]>([])
   const zTop = useRef(10)
-  const [layers, setLayersState] = useState<Layer[]>([])
+  const [layers, setLayersState] = useState<DataMapLayer[]>([])
   const [open, setOpen] = useState<string | null>(null)        // layer whose settings are shown
   const [info, setInfo] = useState(null)        // what the dataset layer is (FeatureCollection meta or raster)
   const [status, setStatus] = useState('loading') // loading | ready | empty | error
@@ -119,10 +42,10 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
   const kind = datasetKind(d)
   const bounds = useRef(new Map<string, L.LatLngBounds>())   // layers without getBounds (tiles)
 
-  const setLayers = (fn: (l: Layer[]) => Layer[]) => {
+  const setLayers = (fn: (l: DataMapLayer[]) => DataMapLayer[]) => {
     setLayersState((prev) => { const next = fn(prev); layersRef.current = next; return next })
   }
-  const patch = (id: string, p: Partial<Layer>) => setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, ...p } : l)))
+  const patch = (id: string, p: Partial<DataMapLayer>) => setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, ...p } : l)))
 
   // 1. The map and its basemap are created straight away, centred on Rwanda.
   useEffect(() => {
@@ -260,7 +183,7 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
   }, [d.fqn])
 
   // ---------------------------------------------------------------- layers
-  function addVector(id: string, name: string, fc, origin: Layer['origin'], color: string, fields?: string[]) {
+  function addVector(id: string, name: string, fc, origin: DataMapLayer['origin'], color: string, fields?: string[]) {
     const m = map.current
     if (!m) return
     removeLayer(id)
@@ -277,11 +200,11 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     } as any).addTo(m)
     objs.current.set(id, lyr)
     const types = [...new Set((fc.features || []).map((f) => f.geometry?.type).filter(Boolean))].join(', ')
-    const entry: Layer = { id, name, kind: 'vector', origin, visible: true, opacity: 1, color, count: (fc.features || []).length, geomTypes: types }
+    const entry: DataMapLayer = { id, name, kind: 'vector', origin, visible: true, opacity: 1, color, count: (fc.features || []).length, geomTypes: types }
     setLayers((ls) => [entry, ...ls.filter((l) => l.id !== id)])
   }
 
-  async function addRaster(id: string, name: string, src: RasterSource, origin: Layer['origin']) {
+  async function addRaster(id: string, name: string, src: RasterSource, origin: DataMapLayer['origin']) {
     const m = map.current
     if (!m) return
     const gis = await loadGis()
@@ -291,7 +214,7 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     const ov = L.imageOverlay(out.url, out.bounds, { pane: 'rasters', opacity: 1, interactive: false, className: 'raster-pixels' }).addTo(m)
     ov.setZIndex(zTop.current++)
     objs.current.set(id, ov)
-    const entry: Layer = { id, name, kind: 'raster', origin, visible: true, opacity: 1, src, style, legend: out.legend }
+    const entry: DataMapLayer = { id, name, kind: 'raster', origin, visible: true, opacity: 1, src, style, legend: out.legend }
     setLayers((ls) => [entry, ...ls.filter((l) => l.id !== id)])
   }
 
@@ -325,11 +248,11 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     removeLayer(id)
     lyr.addTo(m)
     objs.current.set(id, lyr)
-    const entry: Layer = { id, name, kind: 'raster', origin: 'dataset', visible: true, opacity, geo: g, bands, stretch }
+    const entry: DataMapLayer = { id, name, kind: 'raster', origin: 'dataset', visible: true, opacity, geo: g, bands, stretch }
     setLayers((ls) => [entry, ...ls.filter((l) => l.id !== id)])
   }
 
-  async function setGeoBands(l: Layer, bands: number[], stretch: string) {
+  async function setGeoBands(l: DataMapLayer, bands: number[], stretch: string) {
     try { await addGeoRaster(l.id, l.name, l.geo, bands, stretch, l.opacity) }
     catch (e) { setErr(e.message); setStatus('error') }
   }
@@ -341,13 +264,13 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     setLayers((ls) => ls.filter((l) => l.id !== id))
   }
 
-  function setVisible(l: Layer, v: boolean) {
+  function setVisible(l: DataMapLayer, v: boolean) {
     const o = objs.current.get(l.id), m = map.current
     if (o && m) { if (v) o.addTo(m); else m.removeLayer(o) }
     patch(l.id, { visible: v })
   }
 
-  function setOpacity(l: Layer, v: number) {
+  function setOpacity(l: DataMapLayer, v: number) {
     const o = objs.current.get(l.id)
     if (l.kind === 'raster') o?.setOpacity(v)
     else o?.setStyle?.({ opacity: v, fillOpacity: 0.35 * v })
@@ -355,13 +278,13 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
     patch(l.id, { opacity: v })
   }
 
-  function setColor(l: Layer, c: string) {
+  function setColor(l: DataMapLayer, c: string) {
     const o = objs.current.get(l.id)
     o?.eachLayer?.((x) => x.setStyle?.(x instanceof L.CircleMarker ? { fillColor: c } : { fillColor: c }))
     patch(l.id, { color: c })
   }
 
-  async function setStyle(l: Layer, p: Partial<RasterStyle>) {
+  async function setStyle(l: DataMapLayer, p: Partial<RasterStyle>) {
     const gis = await loadGis()
     const style = { ...l.style, ...p }
     const out = gis.renderRaster(l.src, style)
@@ -426,54 +349,8 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
           {status === 'loading' && <div className="map-badge">Loading {d.title} on the map…</div>}
         </div>
 
-        <aside className="gis-panel" aria-label="Layers">
-          <div className="gis-panel-head">
-            <b><Icon name="layers" size={18} /> Layers</b>
-          </div>
-
-          {!layers.length && <p className="muted small gis-empty">{status === 'loading' ? 'Loading…' : 'This dataset has no layer to draw.'}</p>}
-          <ul className="gis-layers">
-            {layers.map((l) => (
-              <li key={l.id} className={l.visible ? '' : 'off'}>
-                <div className="gis-row">
-                  <input type="checkbox" checked={l.visible} onChange={(e) => setVisible(l, e.target.checked)} aria-label={`Show ${l.name}`} />
-                  {l.kind === 'raster'
-                    ? <Icon name="image" size={17} className="gis-kind" />
-                    : <span className="gis-swatch" style={{ background: l.color }} aria-hidden="true" />}
-                  <button type="button" className="gis-name" onClick={() => setOpen(open === l.id ? null : l.id)} aria-expanded={open === l.id}>
-                    <span>{l.name}</span>
-                    <span className="muted small">
-                      This dataset ·{' '}
-                      {l.kind === 'raster'
-                        ? (l.src ? `${l.src.bands.length} band${l.src.bands.length > 1 ? 's' : ''}`
-                          : `Image${l.geo?.bands?.length ? ` · ${l.geo.bands.length} band${l.geo.bands.length > 1 ? 's' : ''}` : ''}`)
-                        : `${(l.count || 0).toLocaleString()} features`}
-                    </span>
-                  </button>
-                  <button type="button" className="icon-btn" title="Zoom to layer" aria-label={`Zoom to ${l.name}`} onClick={() => fitTo([l.id])}><Icon name="zoomin" size={17} /></button>
-                </div>
-                {l.kind === 'raster' && l.legend && <Legend legend={l.legend} />}
-                {open === l.id && (
-                  <div className="gis-settings">
-                    <label className="gis-field">Transparency
-                      <input type="range" min={0} max={100} value={Math.round((1 - l.opacity) * 100)}
-                             onChange={(e) => setOpacity(l, 1 - Number(e.target.value) / 100)} />
-                      <span className="small muted">{Math.round((1 - l.opacity) * 100)}%</span>
-                    </label>
-                    {l.kind === 'vector' && (
-                      <>
-                        <label className="gis-field">Colour <input type="color" value={l.color} onChange={(e) => setColor(l, e.target.value)} /></label>
-                        {l.geomTypes && <p className="small muted">Geometry: {l.geomTypes}</p>}
-                      </>
-                    )}
-                    {l.kind === 'raster' && l.src && <Symbology l={l} onChange={(p) => setStyle(l, p)} />}
-                    {l.kind === 'raster' && l.geo && <GeoBands l={l} onChange={(b, s) => setGeoBands(l, b, s)} />}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </aside>
+        <LayersPanel layers={layers} status={status} open={open} setOpen={setOpen} setVisible={setVisible}
+                     setOpacity={setOpacity} setColor={setColor} setStyle={setStyle} setGeoBands={setGeoBands} fitTo={fitTo} />
       </div>
 
       {status === 'error' && (
@@ -514,138 +391,5 @@ export default function DataMap({ d }: { d?: any; children?: any }) {
         </p>
       )}
     </div>
-  )
-}
-
-function Legend({ legend }: { legend: Rendered['legend'] }) {
-  if (legend.kind === 'ramp') {
-    return (
-      <div className="gis-legend">
-        <span className="gis-ramp" style={{ background: legend.colors }} />
-        <span className="gis-ramp-labels small muted"><span>{num(legend.lo)}</span><span>{num(legend.hi)}</span></span>
-      </div>
-    )
-  }
-  if (legend.kind === 'rgb') {
-    return (
-      <div className="gis-legend small">
-        {['Red', 'Green', 'Blue'].map((c, i) => <div key={c}><span className={`gis-chan ${c.toLowerCase()}`} />{c}: {legend.bands[i]}</div>)}
-      </div>
-    )
-  }
-  return (
-    <ul className="gis-legend gis-classes small">
-      {legend.items.slice(0, 40).map((it) => <li key={it.value}><span className="gis-swatch" style={{ background: it.color }} />{num(it.value)}</li>)}
-    </ul>
-  )
-}
-
-// Symbology for an image, like ArcGIS Pro: RGB composite, stretched single band, or unique values
-function Symbology({ l, onChange }: { l: Layer; onChange: (p: Partial<RasterStyle>) => void }) {
-  const [ramps, setRamps] = useState<Record<string, { label: string }>>({})
-  useEffect(() => { loadGis().then((g) => setRamps(g.RAMPS)) }, [])
-  const s = l.style, src = l.src
-  const bands = src.bandNames
-  const canUnique = src.stats.some((x) => x.unique)
-  const bandSelect = (value: number, set: (i: number) => void, label: string) => (
-    <label className="gis-field">{label}
-      <select value={value} onChange={(e) => set(Number(e.target.value))}>
-        {bands.map((b, i) => <option key={i} value={i}>{b}</option>)}
-      </select>
-    </label>
-  )
-  return (
-    <>
-      <label className="gis-field">Show as
-        <select value={s.mode} onChange={(e) => onChange({ mode: e.target.value as RasterStyle['mode'] })}>
-          {bands.length >= 3 && <option value="rgb">RGB composite</option>}
-          <option value="single">Stretched (one band)</option>
-          {canUnique && <option value="unique">Unique values (classes)</option>}
-        </select>
-      </label>
-      {s.mode === 'rgb' && (
-        <>
-          {bandSelect(s.rgb[0], (i) => onChange({ rgb: [i, s.rgb[1], s.rgb[2]] }), 'Red')}
-          {bandSelect(s.rgb[1], (i) => onChange({ rgb: [s.rgb[0], i, s.rgb[2]] }), 'Green')}
-          {bandSelect(s.rgb[2], (i) => onChange({ rgb: [s.rgb[0], s.rgb[1], i] }), 'Blue')}
-        </>
-      )}
-      {s.mode !== 'rgb' && bands.length > 1 && bandSelect(s.band, (i) => onChange({ band: i }), 'Band')}
-      {s.mode === 'single' && (
-        <label className="gis-field">Colour ramp
-          <select value={s.ramp} onChange={(e) => onChange({ ramp: e.target.value })}>
-            {Object.entries(ramps).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}
-          </select>
-        </label>
-      )}
-      {s.mode !== 'unique' && (
-        <label className="gis-field">Stretch
-          <select value={s.stretch} onChange={(e) => onChange({ stretch: e.target.value as RasterStyle['stretch'] })}>
-            <option value="percent">Percent clip (2% – 98%)</option>
-            <option value="minmax">Minimum – maximum</option>
-          </select>
-        </label>
-      )}
-      <label className="check-line small"><input type="checkbox" checked={s.hideZero} onChange={(e) => onChange({ hideZero: e.target.checked })} /> Hide 0 values (background)</label>
-      <p className="small muted">
-        Map preview {src.fullWidth.toLocaleString()} × {src.fullHeight.toLocaleString()} px · {src.crsLabel}
-        {src.noData !== null ? ` · no data ${src.noData}` : ''}
-      </p>
-    </>
-  )
-}
-
-// Bands and stretch of an image drawn by the server (as on the internal portal)
-function GeoBands({ l, onChange }: { l: Layer; onChange: (bands: number[], stretch: string) => void }) {
-  const g = l.geo
-  if (!g.canChooseBands || !g.bands?.length) {
-    return <p className="small muted">{g.note || 'This image is drawn as published; its bands cannot be chosen.'}</p>
-  }
-  const bands = l.bands || g.defaultBands || [1]
-  const rgb = bands.length >= 3
-  const pick = (value: number, set: (n: number) => void, label: string) => (
-    <label className="gis-field">{label}
-      <select value={value} onChange={(e) => set(Number(e.target.value))}>
-        {g.bands.map((b) => <option key={b.index} value={b.index}>{b.name}</option>)}
-      </select>
-    </label>
-  )
-  return (
-    <>
-      {g.presets?.length > 0 && (
-        <label className="gis-field">Bands
-          <select value={g.presets.findIndex((p) => p.bands.join(',') === bands.join(','))}
-                  onChange={(e) => { const p = g.presets[Number(e.target.value)]; if (p) onChange(p.bands, l.stretch) }}>
-            <option value={-1}>Custom</option>
-            {g.presets.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
-          </select>
-        </label>
-      )}
-      {g.bands.length >= 3 && (
-        <label className="gis-field">Show as
-          <select value={rgb ? 'rgb' : 'single'}
-                  onChange={(e) => onChange(e.target.value === 'rgb' ? (g.defaultBands?.length >= 3 ? g.defaultBands : [1, 2, 3]) : [bands[0]], l.stretch)}>
-            <option value="rgb">RGB composite</option>
-            <option value="single">One band (grey)</option>
-          </select>
-        </label>
-      )}
-      {rgb ? (
-        <>
-          {pick(bands[0], (n) => onChange([n, bands[1], bands[2]], l.stretch), 'Red')}
-          {pick(bands[1], (n) => onChange([bands[0], n, bands[2]], l.stretch), 'Green')}
-          {pick(bands[2], (n) => onChange([bands[0], bands[1], n], l.stretch), 'Blue')}
-        </>
-      ) : g.bands.length > 1 && pick(bands[0], (n) => onChange([n], l.stretch), 'Band')}
-      <label className="gis-field">Stretch
-        <select value={l.stretch} onChange={(e) => onChange(bands, e.target.value)}>
-          <option value="percent">Percent clip</option>
-          <option value="stddev">Standard deviation</option>
-          <option value="minmax">Minimum – maximum</option>
-          <option value="none">None</option>
-        </select>
-      </label>
-      {g.sourceLabel && <p className="small muted">From {g.sourceLabel}</p>}
-    </>
   )
 }

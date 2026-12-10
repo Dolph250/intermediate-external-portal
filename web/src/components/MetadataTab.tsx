@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Icon from './Icon'
 import { fmtDate } from '../services/format'
+import UiModal from './ui/Modal'
 import Button from './ui/Button'
 
 // The dataset page's Column metadata tab, and the "View more metadata" button (on the Overview).
@@ -61,26 +62,11 @@ export function LongValue({ text, max = VALUE_CHARS }: { text: string; max?: num
 function Modal({ icon, title, sub, onClose, children, wide }: {
   icon: string; title: string; sub?: string; onClose: () => void; children?: any; wide?: boolean
 }) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    document.addEventListener('keydown', esc)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.removeEventListener('keydown', esc); document.body.style.overflow = prev }
-  }, [onClose])
-  return createPortal(
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className={`modal meta-modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
-        <header className="modal-head">
-          <span className="modal-icon"><Icon name={icon} size={17} /></span>
-          <h2 title={title}>{title}</h2>
-          <button type="button" className="modal-close" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
-        </header>
-        {sub && <p className="modal-sub muted">{sub}</p>}
-        {children}
-      </div>
-    </div>,
-    document.body,
+  return (
+    <UiModal icon={icon} title={title} sub={sub} onClose={onClose} lockScroll titleTooltip
+           className={`meta-modal${wide ? ' wide' : ''}`}>
+      {children}
+    </UiModal>
   )
 }
 

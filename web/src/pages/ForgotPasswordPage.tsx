@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import InputIcon from '../components/InputIcon'
+import InputIcon from '../components/ui/InputIcon'
 import AuthLayout from './AuthLayout'
 import { forgotPassword } from '../services/api'
 import Button, { buttonClass } from '../components/ui/Button'

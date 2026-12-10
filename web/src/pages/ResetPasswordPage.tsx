@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AuthLayout from './AuthLayout'
-import PasswordInput from '../components/PasswordInput'
+import PasswordInput from '../components/ui/PasswordInput'
 import { passwordIsValid } from './SignUpPage'
 import { checkResetLink, resetPassword } from '../services/api'
 import { useAuth } from '../context/AuthContext'

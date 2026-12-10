@@ -1,5 +1,5 @@
 import { forwardRef } from 'react'
-import Icon from './Icon'
+import Icon from '../Icon'
 
 // A text input with its icon inside, on the left (e-mail, phone, name, institution ...).
 const InputIcon = forwardRef<HTMLInputElement, any>(function InputIcon({ icon, ...props }, ref) {

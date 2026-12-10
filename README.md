@@ -44,8 +44,8 @@ Current screens are in [docs/screenshots](docs/screenshots/README.md) (file name
 
 | Folder | What goes there |
 | --- | --- |
-| `components/ui/` | Shared UI building blocks, styled with Tailwind. `Button` takes `variant` (`default`, `primary`, `outline`, `light`, `ghost`), `size` (`sm`, `md`, `lg`) and `block`; links that must look like a button use `buttonClass({ ... })`. |
-| `components/`, `pages/` | Feature components and pages. Keep each file under about 400 lines; split larger ones into focused components. |
+| `components/ui/` | Shared UI building blocks with props. `Button` (`variant`: `default`, `primary`, `outline`, `light`, `ghost`; `size`: `sm`, `md`, `lg`; `block`), `buttonClass({ ... })` for links that look like a button, `Modal` (`icon`, `title`, `sub`, `subtitle`, `lockScroll`, `onClose`), `Tabs` (`items`, `active`, `onChange`, `small`), `InputIcon` and `PasswordInput`. |
+| `components/`, `pages/` | Feature components and pages. Keep each file under about 400 lines; split larger ones into focused components (e.g. `getdata/DataMap.tsx` + `LayersPanel.tsx` + `mapSetup.ts`, `AskData.tsx` + `askdata/AnswerParts.tsx`). |
 | `types/` | Shared TypeScript types (`api.ts`, `catalogue.ts`, `gis.ts`, `ui.ts`); import from `../types`. |
 | `constants/` | Fixed data and templates (themes, code snippets). |
 | `utils/` | Small pure helpers (e.g. `themeOf`, `themeKey`). |

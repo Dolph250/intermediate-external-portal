@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Link, useSearchParams } from 'react-router-dom'
 import Icon from '../components/Icon'
-import PasswordInput from '../components/PasswordInput'
+import PasswordInput from '../components/ui/PasswordInput'
 import DataDownload from '../components/getdata/DataDownload'
 import { useAuth } from '../context/AuthContext'
 import { changePassword, getDataset, getMyAccess, setToken } from '../services/api'
 import { datasetPath, copyText } from '../services/format'
 import { passwordIsValid } from './SignUpPage'
 import { SkelLines } from '../components/Skeleton'
+import Modal from '../components/ui/Modal'
+import Tabs from '../components/ui/Tabs'
 import Button, { buttonClass } from '../components/ui/Button'
 
-const TABS = [['overview', 'Overview'], ['access', 'My data access'], ['password', 'Change password']]
+const TABS = [['overview', 'Overview'], ['access', 'My data access'], ['password', 'Change password']] as const
 const STATUS = { approved: ['Approved', 'b-green'], pending: ['Waiting for review', 'b-amber'],
   revoked: ['Revoked', 'b-red'], expired: ['Expired', 'b-red'], rejected: ['Rejected', 'b-red'], declined: ['Not approved', 'b-red'] }
 
@@ -25,9 +26,7 @@ export default function ProfilePage() {
         <span className="avatar xl">{user.firstName.charAt(0).toUpperCase()}</span>
         <div><h1>{user.name}</h1><p className="muted">{user.email}</p><span className="badge b-blue">Data portal member</span></div>
       </div>
-      <div className="tabs">
-        {TABS.map(([k, label]) => <button key={k} className={tab === k ? 'active' : ''} onClick={() => setParams(k === 'overview' ? {} : { tab: k })}>{label}</button>)}
-      </div>
+      <Tabs items={TABS} active={tab} onChange={(k) => setParams(k === 'overview' ? {} : { tab: k })} />
       <div className="tab-panel">
         {tab === 'overview' && <Overview u={user} />}
         {tab === 'access' && <MyAccess />}
@@ -110,24 +109,12 @@ function GetDataModal({ r, onClose }: { r?: any; onClose?: any; children?: any }
     setD(null); setErr(null)
     getDataset(target.fqn).then(setD).catch((e) => setErr(e.message))
   }, [target.fqn])
-  useEffect(() => {
-    const esc = (e) => e.key === 'Escape' && onClose()
-    addEventListener('keydown', esc); return () => removeEventListener('keydown', esc)
-  }, [onClose])
   const copy = () => { copyText(r.token); setCopied(true); setTimeout(() => setCopied(false), 1600) }
   const at = (view) => `${datasetPath(target.fqn)}?tab=data&view=${view}`
-  return createPortal(
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal getdata-modal" role="dialog" aria-modal="true" aria-labelledby="gd-title">
-        <header className="modal-head">
-          <span className="modal-icon"><Icon name="download" size={20} /></span>
-          <div>
-            <h2 id="gd-title">Get data</h2>
-            <p className="muted">{r.kind === 'package' ? `Data request${r.reference ? ` ${r.reference}` : ''}` : 'API token'}
-              {r.expires ? ` · valid until ${new Date(r.expires * 1000).toLocaleDateString()}` : ''}</p>
-          </div>
-          <button type="button" className="modal-close" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
-        </header>
+  return (
+    <Modal icon="download" iconSize={20} title="Get data" onClose={onClose} className="getdata-modal"
+           subtitle={<>{r.kind === 'package' ? `Data request${r.reference ? ` ${r.reference}` : ''}` : 'API token'}
+             {r.expires ? ` · valid until ${new Date(r.expires * 1000).toLocaleDateString()}` : ''}</>}>
         <div className="modal-body">
           {list.length > 1 && (
             <label className="token-pick">Dataset
@@ -151,8 +138,8 @@ function GetDataModal({ r, onClose }: { r?: any; onClose?: any; children?: any }
           {!d && !err && <SkelLines n={4} />}
           {d && <DataDownload d={d} />}
         </div>
-      </div>
-    </div>, document.body)
+    </Modal>
+  )
 }
 
 function Password() {

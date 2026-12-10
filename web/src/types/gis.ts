@@ -47,3 +47,29 @@ export interface DownloadFormat { id: string; label: string; ext: string; about:
 // Progress of a download: 'preparing' while the server builds the file (size unknown yet),
 // then 'downloading' with bytes received / total.
 export interface DownloadProgress { phase: 'preparing' | 'downloading'; loaded?: number; total?: number }
+
+// What /geo/map/info says about an image (map_routes.py, as on the internal portal)
+export interface GeoInfo {
+  fqn: string; kind: string; service?: 'image' | 'map' | 'postgis'; extent?: number[] | null
+  bands: { index: number; name: string }[]; defaultBands: number[]; presets: { label: string; bands: number[] }[]
+  canChooseBands: boolean; note?: string; sourceLabel?: string
+}
+
+// One entry in the Visualize map's Layers panel (DataMap.tsx)
+export interface DataMapLayer {
+  id: string
+  name: string
+  kind: 'vector' | 'raster'
+  origin: 'dataset'
+  visible: boolean
+  opacity: number
+  color?: string
+  count?: number
+  geomTypes?: string
+  src?: RasterSource
+  geo?: GeoInfo                  // drawn by the server (internal portal's method): bands, stretch
+  bands?: number[]
+  stretch?: string
+  style?: RasterStyle
+  legend?: Rendered['legend']
+}
