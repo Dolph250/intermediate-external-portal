@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import access_api as A  # noqa: E402
 import public_api as P  # noqa: E402
 from tests.patching import patch_access  # noqa: E402
+from patching import patch_everywhere  # noqa: E402
 
 
 def table(tags=(), **ext):
@@ -14,14 +15,14 @@ def table(tags=(), **ext):
 
 
 def test_property_alone_publishes(monkeypatch):
-    monkeypatch.setattr(P, "REQUIRE_APPROVAL", True)
+    patch_everywhere(monkeypatch, P, "REQUIRE_APPROVAL", True)
     assert P.publish_blocker(table(classificationLevel="Public")) is None
     assert P.publish_blocker(table(accessLevel=["Public"])) is None
     assert P.publish_blocker(table(tags=("Data Classification.Public",))) is None
 
 
 def test_hiding_wins_over_public(monkeypatch):
-    monkeypatch.setattr(P, "REQUIRE_APPROVAL", True)
+    patch_everywhere(monkeypatch, P, "REQUIRE_APPROVAL", True)
     assert P.publish_blocker(table(tags=("Data Classification.Public",), classificationLevel="Internal")) \
         == "classificationLevel = Internal"
     assert P.publish_blocker(table(tags=("Data Classification.Public", "RSA_Access.Internal"))) \
@@ -30,7 +31,7 @@ def test_hiding_wins_over_public(monkeypatch):
 
 
 def test_unmarked_is_hidden_with_a_clear_reason(monkeypatch):
-    monkeypatch.setattr(P, "REQUIRE_APPROVAL", True)
+    patch_everywhere(monkeypatch, P, "REQUIRE_APPROVAL", True)
     assert P.publish_blocker(table()).startswith("not classified Public")
     assert P.publish_blocker(table(featureType="Bus stops")).startswith("not classified Public")
 

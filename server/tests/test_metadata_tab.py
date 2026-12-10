@@ -4,6 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import public_api as P  # noqa: E402
+from patching import patch_everywhere  # noqa: E402
 
 DESC = ("<p><strong>Summary:</strong> Bus stops in Kigali.</p><p><strong>Data provider:</strong> RURA</p>"
         "<p><strong>Frequency:</strong> Irregular / one-off</p>"
@@ -15,7 +16,7 @@ EXT = {"dataProvider": "RURA", "updateFrequency": "Irregular/one-off", "productT
 
 def test_table_fields_use_display_names_in_order(monkeypatch):
     """View More Metadata: the table's custom properties, by display name, none dropped for the description."""
-    monkeypatch.setattr(P, "_prop_defs", lambda entity="table": {})
+    patch_everywhere(monkeypatch, P, "_prop_defs", lambda entity="table": {})
     props = P._public_metadata(EXT)
     assert [p["label"] for p in props] == ["Published", "Temporal extent – Start", "Temporal extent – End",
                                            "Coordinate reference system", "Data Provider", "Methodology",
@@ -25,7 +26,7 @@ def test_table_fields_use_display_names_in_order(monkeypatch):
 
 def test_only_allow_listed_table_properties_are_published(monkeypatch):
     """The real GeoHub property set: internal fields never reach the public portal."""
-    monkeypatch.setattr(P, "_prop_defs", lambda entity="table": {})
+    patch_everywhere(monkeypatch, P, "_prop_defs", lambda entity="table": {})
     ext = {"dataProvider": "WASAC", "agolUrl": "https://gh.space.gov.rw/portal/home/item.html?id=6e01",
            "agolItemId": "6e01", "agolLayerId": "1", "agolKind": "Feature Layer", "agolOwner": "service.account",
            "agolSharing": "org", "agolVisibleScale": "All scales", "geohubCataloguedBy": "Ishimwe Samuel (ishimwesam2)",
@@ -44,7 +45,7 @@ def test_only_allow_listed_table_properties_are_published(monkeypatch):
 
 
 def test_column_properties_are_not_limited_to_the_table_list(monkeypatch):
-    monkeypatch.setattr(P, "_prop_defs", lambda entity="table": {})
+    patch_everywhere(monkeypatch, P, "_prop_defs", lambda entity="table": {})
     keys = {p["key"] for p in P._public_metadata({"unit": "m²", "measurementMethod": "GPS", "updatedBy": "x"}, "tableColumn")}
     assert keys == {"unit", "measurementMethod"}
 

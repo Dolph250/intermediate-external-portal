@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tests.patching import patch_access  # noqa: E402
+from patching import patch_everywhere  # noqa: E402
 os.environ.setdefault("PUBLIC_AUTH_SECRET", "test-secret")
 
 FQN = "rsa_gisdb.gisdb.public.health_facilities"
@@ -39,8 +40,8 @@ def apps(tmp_path, monkeypatch):
     access_api._geo_cache.clear()
     patch_access(monkeypatch, "om_table", lambda fqn: TABLE)
     row = {"fqn": FQN, "restricted": False}
-    monkeypatch.setattr(public_api, "find", lambda fqn, *a, **k: row)
-    monkeypatch.setattr(public_api, "REQUIRE_APPROVAL", False)   # these tests are about data, not visibility
+    patch_everywhere(monkeypatch, public_api, "find", lambda fqn, *a, **k: row)
+    patch_everywhere(monkeypatch, public_api, "REQUIRE_APPROVAL", False)   # these tests are about data, not visibility
     patch_access(monkeypatch, "COLUMN_RULE", "off")        # (untagged sample columns)
     return TestClient(public_api.app), TestClient(access_api.app), row, access_api, monkeypatch
 
@@ -165,7 +166,7 @@ def _rows(n_cols, n_rows):
 def _preview(apps, table, fetch):
     pub, _, _, _, monkeypatch = apps
     import public_api
-    monkeypatch.setattr(public_api, "_om", lambda path, params=None: table)
+    patch_everywhere(monkeypatch, public_api, "_om", lambda path, params=None: table)
     monkeypatch.setattr(public_api.access, "fetch", fetch)
     return pub.get(f"/datasets/{FQN}/sample").json()
 
@@ -322,10 +323,10 @@ def test_raster_download_and_map_preview(apps, tmp_path, monkeypatch):
 
     import public_api
     from fastapi.testclient import TestClient
-    monkeypatch.setattr(public_api, "find", lambda fqn, *a, **k: {"fqn": "x.ndvi_2024", "restricted": False})
+    patch_everywhere(monkeypatch, public_api, "find", lambda fqn, *a, **k: {"fqn": "x.ndvi_2024", "restricted": False})
     monkeypatch.setenv("RASTER_PREVIEW_MAX_PX", "100")
     import data_package
-    monkeypatch.setattr(data_package, "PREVIEW_MAX_PX", 100)
+    patch_everywhere(monkeypatch, data_package, "PREVIEW_MAX_PX", 100)
     public_api._raster_cache.clear()
     r = TestClient(public_api.app).get("/datasets/x.ndvi_2024/raster")
     assert r.status_code == 200 and r.headers["content-type"] == "image/tiff"

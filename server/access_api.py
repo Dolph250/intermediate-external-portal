@@ -115,7 +115,7 @@ def _section(name):
     if not hasattr(m, "__all__"):       # the section was imported first and is only half loaded
         raise ImportError(f"import access_api before {name}: access_api loads the sections")
     _SECTIONS.append(m)
-    globals().update({n: getattr(m, n) for n in m.__all__})
+    globals().update({n: getattr(m, n) for n in m.__all__ if hasattr(m, n)})   # some exist only with a flag
     _wire()
 
 _section("access_pg")
