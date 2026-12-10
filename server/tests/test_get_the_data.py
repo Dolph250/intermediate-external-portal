@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.patching import patch_access  # noqa: E402
 os.environ.setdefault("PUBLIC_AUTH_SECRET", "test-secret")
 
 FQN = "rsa_gisdb.gisdb.public.health_facilities"
@@ -36,11 +37,11 @@ def apps(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     access_api._geo_cache.clear()
-    monkeypatch.setattr(access_api, "om_table", lambda fqn: TABLE)
+    patch_access(monkeypatch, "om_table", lambda fqn: TABLE)
     row = {"fqn": FQN, "restricted": False}
     monkeypatch.setattr(public_api, "find", lambda fqn, *a, **k: row)
     monkeypatch.setattr(public_api, "REQUIRE_APPROVAL", False)   # these tests are about data, not visibility
-    monkeypatch.setattr(access_api, "COLUMN_RULE", "off")        # (untagged sample columns)
+    patch_access(monkeypatch, "COLUMN_RULE", "off")        # (untagged sample columns)
     return TestClient(public_api.app), TestClient(access_api.app), row, access_api, monkeypatch
 
 
@@ -65,8 +66,8 @@ def test_map_hidden_for_restricted(apps):
 def test_geojson_download_needs_matching_token(apps):
     _, acc, _, access_api, monkeypatch = apps
     logged = []
-    monkeypatch.setattr(access_api, "find_token", lambda t: ({}, {"dataset": FQN if t == "good" else "other.table"}))
-    monkeypatch.setattr(access_api, "log_use", lambda db, req, path, n: logged.append((path, n)))
+    patch_access(monkeypatch, "find_token", lambda t: ({}, {"dataset": FQN if t == "good" else "other.table"}))
+    patch_access(monkeypatch, "log_use", lambda db, req, path, n: logged.append((path, n)))
     assert acc.get(f"/data/{FQN}/download.geojson", params={"token": "bad"}).status_code == 403
     r = acc.get(f"/data/{FQN}/download.geojson", params={"token": "good"})
     assert r.status_code == 200
@@ -87,14 +88,14 @@ def _zip(resp):
 def test_zip_download_spatial_layer(apps):
     _, acc, _, access_api, monkeypatch = apps
     logged = []
-    monkeypatch.setattr(access_api, "find_token", lambda t: ({}, {
+    patch_access(monkeypatch, "find_token", lambda t: ({}, {
         "id": "r1", "email": "aline@example.org", "usageType": "NON_COMMERCIAL", "purposes": ["ACADEMIA"],
         "dataset": FQN if t == "good" else "other.table"}))
-    monkeypatch.setattr(access_api, "log_use", lambda db, req, path, n: logged.append((path, n)))
+    patch_access(monkeypatch, "log_use", lambda db, req, path, n: logged.append((path, n)))
     TABLE["extension"] = {"agolItemId": "abc123", "license": "internal note", "agolTermsOfUse": "CC BY 4.0"}
     try:
         assert acc.get(f"/data/{FQN}/download.zip", params={"token": "bad"}).status_code == 403
-        monkeypatch.setattr(access_api, "_agol_features", lambda item, limit: (
+        patch_access(monkeypatch, "_agol_features", lambda item, limit: (
             json.load(gzip.open(Path(os.environ["MAP_DATA_DIR"]) / "health_facilities.geojson.gz", "rt"))["features"], 12))
         r = acc.get(f"/data/{FQN}/download.zip", params={"token": "good"})
     finally:
@@ -123,10 +124,10 @@ def test_zip_download_table_is_csv(apps):
     _, acc, _, access_api, monkeypatch = apps
     table = {"name": "population", "fullyQualifiedName": "x.population", "extension": {},
              "columns": [{"name": "district", "dataType": "VARCHAR"}, {"name": "population", "dataType": "INT"}]}
-    monkeypatch.setattr(access_api, "om_table", lambda fqn: table)
-    monkeypatch.setattr(access_api, "find_token", lambda t: ({}, {"id": "r2", "email": "a@b.c", "dataset": "x.population"}))
-    monkeypatch.setattr(access_api, "log_use", lambda *a: None)
-    monkeypatch.setattr(access_api, "fetch", lambda fqn, limit, offset: (["district", "population"],
+    patch_access(monkeypatch, "om_table", lambda fqn: table)
+    patch_access(monkeypatch, "find_token", lambda t: ({}, {"id": "r2", "email": "a@b.c", "dataset": "x.population"}))
+    patch_access(monkeypatch, "log_use", lambda *a: None)
+    patch_access(monkeypatch, "fetch", lambda fqn, limit, offset: (["district", "population"],
                                                                          [["Huye", 381900], ["Gasabo", 879505]], 2))
     files = _zip(acc.get("/data/x.population/download.zip", params={"token": "t"}))
     assert set(files) == {"population.csv", "population_metadata.json", "population_metadata.txt", "population_attributes.csv", "README.md"}
@@ -139,9 +140,9 @@ def test_zip_falls_back_to_csv_without_geometry_on_server(apps, tmp_path, monkey
     _, acc, _, access_api, _ = apps
     monkeypatch.setenv("MAP_DATA_DIR", str(tmp_path / "empty"))
     monkeypatch.setenv("PG_ENABLED", "0")
-    monkeypatch.setattr(access_api, "find_token", lambda t: ({}, {"id": "r3", "email": "a@b.c", "dataset": FQN}))
-    monkeypatch.setattr(access_api, "log_use", lambda *a: None)
-    monkeypatch.setattr(access_api, "fetch", lambda fqn, limit, offset: (["id", "name"], [[1, "HC 1"]], 1))
+    patch_access(monkeypatch, "find_token", lambda t: ({}, {"id": "r3", "email": "a@b.c", "dataset": FQN}))
+    patch_access(monkeypatch, "log_use", lambda *a: None)
+    patch_access(monkeypatch, "fetch", lambda fqn, limit, offset: (["id", "name"], [[1, "HC 1"]], 1))
     files = _zip(acc.get(f"/data/{FQN}/download.zip", params={"token": "t"}))
     assert "health_facilities.csv" in files
     assert "Geometry was not available" in json.loads(files["health_facilities_metadata.json"])["distribution"]["note"]
@@ -210,8 +211,8 @@ def _zip_bytes(resp):
 
 
 def _signed_in(access_api, monkeypatch, fqn=FQN):
-    monkeypatch.setattr(access_api, "find_token", lambda t: ({}, {"id": "r9", "email": "a@b.c", "dataset": fqn}))
-    monkeypatch.setattr(access_api, "log_use", lambda *a: None)
+    patch_access(monkeypatch, "find_token", lambda t: ({}, {"id": "r9", "email": "a@b.c", "dataset": fqn}))
+    patch_access(monkeypatch, "log_use", lambda *a: None)
 
 
 def test_formats_offered_for_a_map_layer(apps):
@@ -286,9 +287,9 @@ def test_table_formats_and_refusals(apps):
     _, acc, _, access_api, monkeypatch = apps
     table = {"name": "population", "fullyQualifiedName": "x.population", "extension": {},
              "columns": [{"name": "district", "dataType": "VARCHAR"}, {"name": "population", "dataType": "INT"}]}
-    monkeypatch.setattr(access_api, "om_table", lambda fqn: table)
+    patch_access(monkeypatch, "om_table", lambda fqn: table)
     _signed_in(access_api, monkeypatch, "x.population")
-    monkeypatch.setattr(access_api, "fetch", lambda fqn, limit, offset: (["district", "population"],
+    patch_access(monkeypatch, "fetch", lambda fqn, limit, offset: (["district", "population"],
                                                                          [["Huye", 381900], ["Gasabo", 879505]], 2))
     menu = acc.get("/data/x.population/formats", params={"token": "t"}).json()["formats"]
     assert [f["id"] for f in menu if f["available"]] == ["csv", "xlsx", "json"]
@@ -311,7 +312,7 @@ def test_raster_download_and_map_preview(apps, tmp_path, monkeypatch):
         dst.write(np.random.rand(1, 200, 300).astype("float32"))
     table = {"name": "ndvi_2024", "fullyQualifiedName": "x.ndvi_2024", "extension": {"filePath": str(tif)},
              "tags": [{"tagFQN": "DataType.Raster"}], "columns": [{"name": "rast", "dataType": "UNKNOWN"}]}
-    monkeypatch.setattr(access_api, "om_table", lambda fqn: table)
+    patch_access(monkeypatch, "om_table", lambda fqn: table)
     _signed_in(access_api, monkeypatch, "x.ndvi_2024")
     assert acc.get("/data/x.ndvi_2024/formats", params={"token": "t"}).json()["kind"] == "raster"
     files = _zip_bytes(acc.get("/data/x.ndvi_2024/download/geotiff", params={"token": "t"}))
